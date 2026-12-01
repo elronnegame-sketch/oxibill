@@ -1,0 +1,37 @@
+# /etc/systemd/system/oxibill.service — installation sans Docker.
+#   useradd --system --home /opt/oxibill --shell /usr/sbin/nologin oxibill
+#   systemctl daemon-reload && systemctl enable --now oxibill
+[Unit]
+Description=Oxibill — espace client, facturation et provisioning
+Documentation=https://github.com/elronnegame-sketch/oxibill
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=oxibill
+Group=oxibill
+WorkingDirectory=/opt/oxibill
+EnvironmentFile=/opt/oxibill/.env
+Environment=TEMPLATES_DIR=/opt/oxibill/templates THEMES_DIR=/opt/oxibill/themes STATIC_DIR=/opt/oxibill/static UPLOADS_DIR=/opt/oxibill/uploads
+ExecStart=/opt/oxibill/oxibill
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+
+# Durcissement
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/oxibill/uploads /opt/oxibill/themes
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

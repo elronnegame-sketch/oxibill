@@ -1,0 +1,40 @@
+Oxibill — espace client, facturation et provisioning
+Copyright (C) 2026 Les contributeurs d'Oxibill
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published
+by the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+--------------------------------------------------------------------------
+
+                    GNU AFFERO GENERAL PUBLIC LICENSE
+                       Version 3, 19 November 2007
+
+ Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>
+ Everyone is permitted to copy and distribute verbatim copies
+ of this license document, but changing it is not allowed.
+
+Summary (non-binding):
+
+  - You may use, study, modify and redistribute this software.
+  - If you distribute it, modified or not, you must do so under the
+    AGPL-3.0 and provide the corresponding source code.
+  - Section 13: if you run a modified version on a server and let users
+    interact with it over a network, you must offer those users the
+    corresponding source code of your modified version.
+  - The software is provided without any warranty.
+
+The complete, legally binding text of the license is available at:
+
+    https://www.gnu.org/licenses/agpl-3.0.txt
+
+SPDX-License-Identifier: AGPL-3.0-or-later

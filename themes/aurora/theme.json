@@ -1,0 +1,11 @@
+{
+  "label": "Aurora",
+  "description": "Thème clair et lumineux, accueil en deux colonnes avec dégradé aurore et bandeau de chiffres clés.",
+  "author": "Oxibill",
+  "settings": {
+    "mode": "light", "navbar_style": "solid", "radius": "16px",
+    "font": "Manrope", "font_url": "https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap",
+    "primary": "#7c3aed", "primary_contrast": "#ffffff", "accent": "#06b6d4",
+    "light_bg": "#f7f7fc", "light_surface": "#ffffff", "light_surface2": "#f1f0fa", "light_border": "#e4e2f2", "light_text": "#17132b", "light_muted": "#6b6785"
+  }
+}

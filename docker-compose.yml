@@ -1,0 +1,72 @@
+# Oxibill — déploiement Docker (application + PostgreSQL + Caddy en HTTPS automatique).
+#
+#   cp .env.example .env   # puis renseigner les valeurs
+#   cp Caddyfile.example Caddyfile
+#   docker compose pull && docker compose up -d
+#
+# Pour compiler l'image localement au lieu d'utiliser GHCR : docker compose up -d --build
+name: oxibill
+
+services:
+  oxibill:
+    image: ghcr.io/${OXIBILL_REPO:-elronnegame-sketch/oxibill}:${OXIBILL_TAG:-latest}
+    build:
+      context: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://oxibill:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}@postgres:5432/oxibill
+      BIND: 0.0.0.0:8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - uploads:/app/uploads
+      - overrides:/app/themes/_overrides
+    expose:
+      - "8080"
+    networks: [internal]
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: oxibill
+      POSTGRES_USER: oxibill
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U oxibill -d oxibill"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - oxibill
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      OXIBILL_DOMAIN: ${OXIBILL_DOMAIN:-localhost}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [internal]
+
+volumes:
+  pgdata:
+  uploads:
+  overrides:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:

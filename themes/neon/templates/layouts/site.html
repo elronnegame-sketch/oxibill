@@ -1,0 +1,56 @@
+{% extends "layouts/base.html" %}
+{% block body_class %}site neon{% endblock body_class %}
+{% block head %}
+<style>
+.neon-nav{position:sticky;top:14px;z-index:50;margin:14px auto 0;max-width:1160px;padding:0 14px}
+.neon-nav-inner{display:flex;align-items:center;gap:18px;height:58px;padding:0 10px 0 20px;border-radius:99px;border:1px solid color-mix(in srgb,var(--primary) 35%,var(--border));background:color-mix(in srgb,var(--surface) 78%,transparent);backdrop-filter:blur(14px);box-shadow:0 0 0 1px color-mix(in srgb,var(--primary) 8%,transparent),0 0 32px color-mix(in srgb,var(--primary) 18%,transparent)}
+.neon-nav .nav-links a{background:none!important;position:relative}
+.neon-nav .nav-links a.active,.neon-nav .nav-links a:hover{color:var(--primary)}
+.neon-nav .nav-links a.active::after{content:"";position:absolute;left:12px;right:12px;bottom:2px;height:2px;border-radius:2px;background:var(--primary);box-shadow:0 0 10px var(--primary)}
+.neon-nav .btn-primary{border-radius:99px;box-shadow:0 0 18px color-mix(in srgb,var(--primary) 45%,transparent)}
+.neon .brand-dot{box-shadow:0 0 14px var(--primary)}
+.neon-footer{border-top:1px solid var(--border);margin-top:60px;padding:40px 0 24px}
+.neon-footer-grid{display:grid;grid-template-columns:2fr 1fr 1fr;gap:24px}
+.neon-footer h4{font-size:.8rem;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
+.neon-footer ul{list-style:none;padding:0;margin:0}.neon-footer li{padding:3px 0}.neon-footer a{color:var(--text)}
+@media (max-width:760px){.neon-nav-inner{border-radius:18px}.neon-nav .nav-links{top:64px;border-radius:14px}.neon-footer-grid{grid-template-columns:1fr}}
+</style>
+{% endblock head %}
+{% block body %}
+<header class="neon-nav">
+  <div class="neon-nav-inner">
+    <a class="brand" href="/">
+      {% if theme.logo_url %}<img src="{{ theme.logo_url }}" alt="{{ site.site_name }}" data-brand-logo>{% else %}<span class="brand-dot"></span>{{ site.site_name }}{% endif %}
+    </a>
+    <button class="nav-burger" data-toggle="#site-nav" aria-label="Menu" aria-controls="site-nav">☰</button>
+    <nav class="nav-links" id="site-nav">
+      <a href="/" class="{% if path == '/' %}active{% endif %}">Accueil</a>
+      <a href="/store" class="{% if path is starting_with('/store') or path is starting_with('/product') %}active{% endif %}">Offres</a>
+      <a href="/announcements" class="{% if path is starting_with('/announcements') %}active{% endif %}">Actualités</a>
+      {% for p in nav_pages %}<a href="/page/{{ p.slug }}" class="{% if path == '/page/' ~ p.slug %}active{% endif %}">{{ p.title }}</a>{% endfor %}
+    </nav>
+    <div class="nav-actions">
+      {% if theme.allow_toggle %}<button class="btn btn-ghost btn-icon" data-mode-toggle title="Mode clair / sombre">◐</button>{% endif %}
+      <a href="/cart" class="btn btn-ghost btn-icon nav-cart" aria-label="Panier">🛒{% if cart_count %}<span class="nav-count">{{ cart_count }}</span>{% endif %}</a>
+      {% if user %}
+        {% if is_admin %}<a href="/admin" class="btn btn-ghost">Admin</a>{% endif %}
+        <a href="/client" class="btn btn-primary">Mon espace</a>
+      {% else %}
+        <a href="/login" class="btn btn-ghost">Connexion</a>
+        <a href="/register" class="btn btn-primary">Commencer</a>
+      {% endif %}
+    </div>
+  </div>
+</header>
+<main id="main-content">{% block content %}{% endblock content %}</main>
+<footer class="neon-footer">
+  <div class="container">
+    <div class="neon-footer-grid">
+      <div><a class="brand" href="/"><span class="brand-dot"></span>{{ site.site_name }}</a><p class="muted small mt-1">{{ theme.hero_subtitle | default(value="") }}</p></div>
+      <div><h4>Navigation</h4><ul><li><a href="/store">Offres</a></li><li><a href="/announcements">Actualités</a></li><li><a href="/client">Espace client</a></li></ul></div>
+      <div><h4>Informations</h4><ul>{% for p in nav_pages %}<li><a href="/page/{{ p.slug }}">{{ p.title }}</a></li>{% endfor %}<li><a href="/page/cgv">CGV</a></li></ul></div>
+    </div>
+    <hr><span class="muted small" data-footer-text>{% if theme.footer_text %}{{ theme.footer_text }}{% else %}© {{ year }} {{ site.site_name }}{% endif %}</span>
+  </div>
+</footer>
+{% endblock body %}

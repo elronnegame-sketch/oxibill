@@ -1,0 +1,11 @@
+{
+  "label": "Neon",
+  "description": "Thème sombre néon : barre de navigation flottante en pilule, liens soulignés lumineux et pied de page en colonnes.",
+  "author": "Oxibill",
+  "settings": {
+    "mode": "dark", "navbar_style": "glass", "radius": "10px",
+    "font": "Space Grotesk", "font_url": "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap",
+    "primary": "#22d3ee", "primary_contrast": "#04121a", "accent": "#e879f9",
+    "bg": "#05060a", "surface": "#0c0e16", "surface2": "#131624", "border": "#1f2438", "text": "#e6f1ff", "muted": "#8a94b3"
+  }
+}

@@ -1,0 +1,23 @@
+# Caddy — reverse proxy HTTPS (certificat Let's Encrypt automatique).
+# Copiez ce fichier en « Caddyfile ». Les variables {$...} viennent de docker-compose.yml / .env.
+{
+	email {$ACME_EMAIL}
+}
+
+{$OXIBILL_DOMAIN} {
+	encode zstd gzip
+
+	# Les fichiers statiques peuvent être mis en cache par le navigateur.
+	@static path /static/*
+	header @static Cache-Control "public, max-age=604800"
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Les consoles (noVNC / xterm) passent par WebSocket : Caddy les relaie nativement.
+	reverse_proxy oxibill:8080
+}
