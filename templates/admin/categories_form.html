@@ -1,0 +1,31 @@
+{% extends "layouts/admin.html" %}
+{% block title %}{% if is_new %}Nouvelle catégorie{% else %}{{ cat.name }}{% endif %}{% endblock title %}
+{% block page_title %}Catalogue{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>{% if is_new %}Nouvelle catégorie{% else %}{{ cat.name }}{% endif %}</h1></div>
+  <a class="btn btn-ghost" href="/admin/categories">← Catégories</a>
+</div>
+<div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(240px,1fr);align-items:start">
+<form method="post" action="{% if is_new %}/admin/categories{% else %}/admin/categories/{{ cat.id }}{% endif %}" class="card">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <div class="form-grid">
+    <div class="field"><label for="name">Nom <span class="text-danger">*</span></label><input id="name" name="name" value="{{ cat.name }}" required></div>
+    <div class="field"><label for="slug">Slug</label><input id="slug" name="slug" value="{{ cat.slug }}" placeholder="généré depuis le nom"><div class="help">Utilisé dans l'URL de la boutique.</div></div>
+    <div class="field"><label for="icon">Icône</label><input id="icon" name="icon" value="{{ cat.icon }}" placeholder="Emoji ou classe d'icône"></div>
+    <div class="field"><label for="sort">Ordre d'affichage</label><input id="sort" type="number" name="sort" value="{{ cat.sort }}"></div>
+    <div class="field full"><label for="description">Description (HTML autorisé)</label><textarea id="description" name="description" rows="5">{{ cat.description }}</textarea></div>
+    <div class="field full"><label class="check"><input type="checkbox" name="visible" value="1" {% if cat.visible %}checked{% endif %}> Visible sur la boutique</label></div>
+  </div>
+  <div class="card-footer"><a class="btn btn-ghost" href="/admin/categories">Annuler</a><button class="btn btn-primary">{% if is_new %}Créer{% else %}Enregistrer{% endif %}</button></div>
+</form>
+{% if not is_new %}
+<div class="card">
+  <div class="card-header"><h3>Produits</h3><a class="btn btn-sm" href="/admin/products/new?category={{ cat.id }}">+ Produit</a></div>
+  {% if products | length == 0 %}<p class="muted">Aucun produit.</p>{% else %}
+  <ul>{% for p in products %}<li><a href="/admin/products/{{ p.id }}">{{ p.name }}</a>{% if not p.visible %} <span class="badge">masqué</span>{% endif %}</li>{% endfor %}</ul>
+  {% endif %}
+</div>
+{% endif %}
+</div>
+{% endblock content %}

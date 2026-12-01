@@ -1,0 +1,151 @@
+{% extends "layouts/admin.html" %}
+{% block title %}{{ title }}{% endblock title %}
+{% block page_title %}Services{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>{{ title }} <span class="badge badge-{{ s.status | status_class }}">{{ s.status | status_label }}</span></h1>
+    <p>Service #{{ s.id }} · <a href="/admin/users/{{ info.user_id }}">{{ info.user_name }}</a> · créé le {{ s.created_at | date_fr }}</p>
+  </div>
+  <div class="row">
+    <a class="btn btn-ghost" href="/admin/services">← Services</a>
+    <a class="btn" href="/client/services/{{ s.id }}" target="_blank" rel="noopener">Ouvrir la console / la page client ↗</a>
+  </div>
+</div>
+
+{% if s.status == "failed" and s.last_error %}<div class="alert alert-error"><strong>Dernière erreur :</strong> <span class="mono small">{{ s.last_error }}</span></div>{% endif %}
+{% if s.status == "suspended" and s.suspend_reason %}<div class="alert alert-warning"><strong>Suspendu :</strong> {{ s.suspend_reason }}</div>{% endif %}
+{% if s.cancel_requested %}<div class="alert alert-warning"><strong>Résiliation demandée par le client</strong>{% if s.cancel_reason %} : {{ s.cancel_reason }}{% endif %}</div>{% endif %}
+
+<div class="card mb-2">
+  <div class="row">
+    {% if s.status in ["pending", "failed", "cancelled"] %}
+    <form method="post" action="/admin/services/{{ s.id }}/provision" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-primary" data-confirm="Lancer le provisioning de ce service maintenant ?">Provisionner maintenant</button></form>
+    {% endif %}
+    {% if s.status == "active" %}
+    <form method="post" action="/admin/services/{{ s.id }}/suspend" class="inline row">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <input name="reason" placeholder="Raison de la suspension" style="width:240px">
+      <button class="btn btn-warning" data-confirm="Suspendre ce service ?">Suspendre</button>
+    </form>
+    {% endif %}
+    {% if s.status == "suspended" %}
+    <form method="post" action="/admin/services/{{ s.id }}/unsuspend" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-success">Réactiver</button></form>
+    {% endif %}
+    {% if s.status in ["active", "suspended"] %}
+    <form method="post" action="/admin/services/{{ s.id }}/change-package" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn" data-confirm="Appliquer les ressources actuelles du produit et des options au service distant ?">Appliquer l'offre</button></form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(300px,1fr);align-items:start">
+  <div class="stack">
+    <div class="card">
+      <div class="card-header"><h3>Informations</h3></div>
+      <dl class="kv">
+        <dt>Client</dt><dd><a href="/admin/users/{{ info.user_id }}">{{ info.user_name }}</a> <span class="muted">({{ info.email }})</span></dd>
+        <dt>Produit</dt><dd>{% if info.product_id %}<a href="/admin/products/{{ info.product_id }}">{{ info.product }}</a>{% else %}<span class="muted">Supprimé</span>{% endif %}</dd>
+        <dt>Serveur</dt><dd>{% if info.server_id %}<a href="/admin/servers/{{ info.server_id }}">{{ info.server }}</a> <span class="muted">({{ info.server_kind }})</span>{% else %}—{% endif %}</dd>
+        <dt>Système / egg</dt><dd>{% if info.template %}{{ info.template }}{% else %}—{% endif %}</dd>
+        <dt>Commande</dt><dd>{% if s.order_id %}<a href="/admin/orders/{{ s.order_id }}">#{{ s.order_id }}</a>{% else %}—{% endif %}</dd>
+        <dt>Prix</dt><dd>{{ s.price | money(symbol=currency) }} · {{ s.billing_cycle | cycle_label }}</dd>
+        <dt>Prochaine échéance</dt><dd>{% if s.next_due %}{{ s.next_due | date_fr }}{% else %}—{% endif %}</dd>
+        <dt>ID distant</dt><dd class="mono">{{ s.external_id | default(value="—") }}{% if s.external_ref %} · {{ s.external_ref }}{% endif %}</dd>
+        {% if s.options | length > 0 %}<dt>Options</dt><dd>{% for k, v in s.options %}<span class="badge">{{ k }} = {{ v }}</span> {% endfor %}</dd>{% endif %}
+      </dl>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h3>Adresses IP</h3></div>
+      {% if ips | length == 0 %}<p class="muted">Aucune adresse attribuée depuis les pools.</p>{% else %}
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Adresse</th><th>MAC</th><th>rDNS</th><th></th></tr></thead>
+        <tbody>{% for ip in ips %}<tr><td class="mono"><span class="copy" data-copy="{{ ip.address }}">{{ ip.address }}</span></td><td class="mono small">{{ ip.mac | default(value="") }}</td><td class="small">{{ ip.rdns }}</td><td>{% if ip.is_primary %}<span class="badge badge-info">Principale</span>{% endif %}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h3>Identifiants</h3></div>
+      <dl class="kv">
+        {% for k, v in creds %}<dt>{{ k }}</dt><dd class="mono">{% if v is string and v is starting_with("http") %}<a href="{{ v }}" target="_blank" rel="noopener">{{ v }}</a>{% else %}<span class="copy" data-copy="{{ v }}">{{ v }}</span>{% endif %}</dd>{% endfor %}
+        <dt>Mot de passe</dt>
+        <dd>{% if password %}<div class="input-group" style="max-width:360px"><input id="svc-pw" type="password" value="{{ password }}" readonly class="mono"><button type="button" class="btn" data-reveal="#svc-pw">Afficher</button><button type="button" class="btn" data-copy="{{ password }}">Copier</button></div>{% else %}<span class="muted">—</span>{% endif %}</dd>
+      </dl>
+    </div>
+
+    <div class="card card-flush">
+      <div class="card-header"><h3>Factures liées</h3></div>
+      {% if invoices | length == 0 %}<div class="empty">Aucune facture.</div>{% else %}
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Numéro</th><th>Total</th><th>Échéance</th><th>Statut</th></tr></thead>
+        <tbody>{% for i in invoices %}<tr><td><a href="/admin/invoices/{{ i.id }}">{{ i.number }}</a></td><td>{{ i.total | money(symbol=currency) }}</td><td>{{ i.due_date | date_fr }}</td><td><span class="badge badge-{{ i.status | status_class }}">{{ i.status | status_label }}</span></td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% endif %}
+    </div>
+
+    <div class="card card-flush">
+      <div class="card-header"><h3>Historique</h3></div>
+      {% if events | length == 0 %}<div class="empty">Aucun évènement.</div>{% else %}
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Date</th><th>Action</th><th>Message</th><th>Par</th></tr></thead>
+        <tbody>{% for e in events %}<tr><td class="nowrap">{{ e.created_at | date_fr(time=true) }}</td><td class="mono small">{{ e.action }}</td><td class="small">{{ e.message }}</td><td class="small muted">{% if e.email %}{{ e.email }}{% else %}système{% endif %}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% endif %}
+    </div>
+  </div>
+
+  <aside class="stack">
+    <form class="card" method="post" action="/admin/services/{{ s.id }}">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="card-header"><h3>Modifier</h3></div>
+      <div class="field"><label for="label">Libellé</label><input id="label" name="label" value="{{ s.label }}"></div>
+      <div class="field"><label for="hostname">Nom d'hôte</label><input id="hostname" name="hostname" value="{{ s.hostname }}"></div>
+      <div class="form-grid">
+        <div class="field"><label for="price">Prix</label><input id="price" name="price" inputmode="decimal" value="{{ s.price }}" required></div>
+        <div class="field"><label for="billing_cycle">Cycle</label><select id="billing_cycle" name="billing_cycle">{% for cy in cycles %}<option value="{{ cy.0 }}" {% if s.billing_cycle == cy.0 %}selected{% endif %}>{{ cy.1 }}</option>{% endfor %}</select></div>
+      </div>
+      <div class="field"><label for="next_due">Prochaine échéance</label><input id="next_due" type="date" name="next_due" value="{{ s.next_due | default(value='') }}"></div>
+      <div class="field"><label for="server_id">Serveur</label><select id="server_id" name="server_id"><option value="">— Aucun —</option>{% for sv in servers %}<option value="{{ sv.id }}" {% if s.server_id == sv.id %}selected{% endif %}>{{ sv.name }} ({{ sv.kind }})</option>{% endfor %}</select></div>
+      <div class="form-grid">
+        <div class="field"><label for="external_id">ID distant</label><input id="external_id" name="external_id" class="mono" value="{{ s.external_id | default(value='') }}"></div>
+        <div class="field"><label for="external_ref">Réf. secondaire</label><input id="external_ref" name="external_ref" class="mono" value="{{ s.external_ref | default(value='') }}"></div>
+      </div>
+      <div class="help mb-2">Modifier ces valeurs n'agit pas sur le panel distant.</div>
+      <button class="btn btn-primary btn-block">Enregistrer</button>
+    </form>
+
+    {% if s.status in ["active", "suspended"] and s.server_id %}
+    <form class="card" method="post" action="/admin/services/{{ s.id }}/reinstall">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="card-header"><h3>Réinstaller</h3></div>
+      <div class="field"><label for="template_id">Système / egg</label>
+        <select id="template_id" name="template_id"><option value="">— Conserver l'actuel —</option>
+          {% for t in templates %}<option value="{{ t.id }}">{{ t.name }}{% if not t.visible %} (masqué){% endif %}</option>{% endfor %}
+        </select></div>
+      <button class="btn btn-warning btn-block" data-confirm="Réinstaller ce service ? Toutes les données du disque seront effacées.">Réinstaller</button>
+    </form>
+    {% endif %}
+
+    <form class="card" method="post" action="/admin/services/{{ s.id }}/status">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="card-header"><h3>Statut manuel</h3></div>
+      <div class="input-group">
+        <select name="status">{% for st in statuses %}<option value="{{ st.0 }}" {% if s.status == st.0 %}selected{% endif %}>{{ st.1 }}</option>{% endfor %}</select>
+        <button class="btn" data-confirm="Modifier le statut en base sans agir sur le panel ?">Appliquer</button>
+      </div>
+      <div class="help">Change uniquement le statut enregistré, sans appel au panel.</div>
+    </form>
+
+    {% if s.status != "terminated" %}
+    <form class="card" method="post" action="/admin/services/{{ s.id }}/terminate" style="border-color:var(--danger)">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="card-header"><h3 class="text-danger">Résilier</h3></div>
+      <p class="small muted">Supprime le service sur le panel et libère ses adresses IP. Irréversible.</p>
+      <div class="field"><label for="confirm">Saisissez <code>RESILIER</code></label><input id="confirm" name="confirm" autocomplete="off" required></div>
+      <button class="btn btn-danger btn-block" data-confirm="Résilier définitivement ce service ?">Résilier le service</button>
+    </form>
+    {% endif %}
+  </aside>
+</div>
+{% endblock content %}

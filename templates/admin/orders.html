@@ -1,0 +1,35 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Commandes{% endblock title %}
+{% block page_title %}Commandes{% endblock page_title %}
+{% block content %}
+<div class="page-header"><div><h1>Commandes</h1><p>Validation et suivi des commandes clients.</p></div></div>
+<div class="tabs">
+  <a href="/admin/orders" class="{% if not status %}active{% endif %}">Toutes</a>
+  <a href="/admin/orders?status=pending" class="{% if status == 'pending' %}active{% endif %}">En attente</a>
+  <a href="/admin/orders?status=active" class="{% if status == 'active' %}active{% endif %}">Acceptées</a>
+  <a href="/admin/orders?status=cancelled" class="{% if status == 'cancelled' %}active{% endif %}">Annulées</a>
+  <a href="/admin/orders?status=fraud" class="{% if status == 'fraud' %}active{% endif %}">Fraude</a>
+</div>
+<div class="card card-flush">
+  {% if orders | length == 0 %}<div class="empty">Aucune commande.</div>{% else %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>#</th><th>Client</th><th>Produits</th><th>Total</th><th>Facture</th><th>Statut</th><th>Date</th><th></th></tr></thead>
+    <tbody>
+    {% for o in orders %}
+      <tr>
+        <td><a href="/admin/orders/{{ o.id }}">#{{ o.id }}</a></td>
+        <td><a href="/admin/users/{{ o.user_id }}">{{ o.user_name }}</a><div class="muted small">{{ o.ip }}</div></td>
+        <td class="small">{% if o.products %}{{ o.products }}{% else %}—{% endif %}<div class="muted">{{ o.services }} service(s)</div></td>
+        <td class="nowrap">{{ o.total | money(symbol=currency) }}</td>
+        <td>{% if o.invoice_status %}<span class="badge badge-{{ o.invoice_status | status_class }}">{{ o.invoice_status | status_label }}</span>{% else %}—{% endif %}</td>
+        <td><span class="badge badge-{{ o.status | status_class }}">{{ o.status | status_label }}</span></td>
+        <td class="nowrap">{{ o.created_at | date_fr(time=true) }}</td>
+        <td class="actions"><a class="btn btn-sm" href="/admin/orders/{{ o.id }}">Détail</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</div>
+{% include "admin/partials/pagination.html" %}
+{% endblock content %}

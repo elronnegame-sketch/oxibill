@@ -1,0 +1,36 @@
+{% extends "layouts/base.html" %}
+{% block body_class %}app client{% endblock body_class %}
+{% block body %}
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="/">
+      {% if theme.logo_url %}<img src="{{ theme.logo_url }}" alt="{{ site.site_name }}" data-brand-logo>{% else %}<span class="brand-dot"></span>{{ site.site_name }}{% endif %}
+    </a>
+    <nav class="side-nav">
+      <a href="/client" class="{% if path == '/client' %}active{% endif %}"><i>▦</i>Tableau de bord</a>
+      <a href="/client/services" class="{% if path is starting_with('/client/services') %}active{% endif %}"><i>◫</i>Mes services</a>
+      <a href="/store"><i>＋</i>Commander</a>
+      <a href="/client/invoices" class="{% if path is starting_with('/client/invoices') %}active{% endif %}"><i>€</i>Factures</a>
+      <a href="/client/credit" class="{% if path is starting_with('/client/credit') %}active{% endif %}"><i>◎</i>Crédit</a>
+      <a href="/client/tickets" class="{% if path is starting_with('/client/tickets') %}active{% endif %}"><i>✉</i>Support</a>
+      <div class="side-sep">Compte</div>
+      <a href="/client/profile" class="{% if path is starting_with('/client/profile') %}active{% endif %}"><i>☺</i>Profil</a>
+      <a href="/client/security" class="{% if path is starting_with('/client/security') %}active{% endif %}"><i>⚿</i>Sécurité</a>
+      <a href="/client/api-keys" class="{% if path is starting_with('/client/api-keys') %}active{% endif %}"><i>⌘</i>Clés API</a>
+      {% if is_admin %}<div class="side-sep">Staff</div><a href="/admin"><i>⚙</i>Administration</a>{% endif %}
+    </nav>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <button class="btn btn-ghost btn-icon nav-burger" data-toggle="#sidebar" aria-label="Menu">☰</button>
+      <div class="topbar-title">{% block page_title %}{% endblock page_title %}</div>
+      <div class="topbar-actions">
+        {% if theme.allow_toggle %}<button class="btn btn-ghost btn-icon" data-mode-toggle title="Mode clair / sombre">◐</button>{% endif %}
+        <span class="muted hide-sm">{{ user.first_name | default(value=user.email) }}</span>
+        <form method="post" action="/logout"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-ghost btn-sm">Déconnexion</button></form>
+      </div>
+    </header>
+    <section class="content" id="main-content">{% block content %}{% endblock content %}</section>
+  </div>
+</div>
+{% endblock body %}

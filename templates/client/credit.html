@@ -1,0 +1,54 @@
+{% extends "layouts/client.html" %}
+{% block title %}Mon crédit{% endblock title %}
+{% block page_title %}Crédit{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Mon crédit</h1><p>Le crédit est utilisable pour régler vos factures en un clic.</p></div>
+</div>
+<div class="grid grid-2">
+  <div class="card">
+    <div class="stat">
+      <span class="stat-label">Solde disponible</span>
+      <span class="stat-value">{{ user.credit | money(symbol=currency) }}</span>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header"><h3>Ajouter des fonds</h3></div>
+    {% if can_add %}
+    <form method="post" action="/client/credit/add">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="field">
+        <label for="amount">Montant ({{ currency }})</label>
+        <input id="amount" name="amount" type="number" step="0.01" min="{{ min }}" max="{{ max }}" value="{{ min }}" required>
+        <div class="help">Entre {{ min | money(symbol=currency) }} et {{ max | money(symbol=currency) }}. Une facture sera créée, à régler avec le moyen de paiement de votre choix.</div>
+      </div>
+      <button class="btn btn-primary">Continuer vers le paiement</button>
+    </form>
+    {% else %}
+    <p class="muted mb-0">L'ajout de fonds n'est pas disponible pour le moment.</p>
+    {% endif %}
+  </div>
+</div>
+<div class="card card-flush mt-3">
+  <div class="card-header"><h3>Historique</h3></div>
+  {% if log %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Date</th><th>Motif</th><th class="right">Mouvement</th><th class="right">Solde</th></tr></thead>
+      <tbody>
+      {% for l in log %}
+        <tr>
+          <td class="nowrap">{{ l.date | date_fr(time=true) }}</td>
+          <td>{{ l.reason }}{% if l.invoice_id %} · <a href="/client/invoices/{{ l.invoice_id }}">facture</a>{% endif %}</td>
+          <td class="right nowrap {% if l.amount is starting_with('-') %}text-danger{% else %}text-success{% endif %}">{% if not l.amount is starting_with('-') %}+{% endif %}{{ l.amount | money(symbol=currency) }}</td>
+          <td class="right nowrap">{{ l.balance | money(symbol=currency) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">Aucun mouvement de crédit pour l'instant.</div>
+  {% endif %}
+</div>
+{% endblock content %}

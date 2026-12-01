@@ -1,0 +1,39 @@
+{% extends "layouts/client.html" %}
+{% block title %}Nouveau ticket{% endblock title %}
+{% block page_title %}Support{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Ouvrir un ticket</h1><p>Décrivez votre demande le plus précisément possible.</p></div>
+  <a class="btn btn-ghost" href="/client/tickets">← Mes tickets</a>
+</div>
+<div class="card" style="max-width:860px">
+  {% if errors %}<div class="alert alert-error">{% for e in errors %}<div>{{ e }}</div>{% endfor %}</div>{% endif %}
+  <form method="post" action="/client/tickets/new">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <div class="form-grid">
+      <div class="field full"><label for="subject">Sujet</label>
+        <input type="text" id="subject" name="subject" value="{{ form.subject }}" required minlength="3" maxlength="200" autofocus></div>
+      <div class="field"><label for="department">Département</label>
+        <select id="department" name="department">
+          {% for d in departments %}<option value="{{ d.key }}" {% if d.key == form.department %}selected{% endif %}>{{ d.label }}</option>{% endfor %}
+        </select></div>
+      <div class="field"><label for="priority">Priorité</label>
+        <select id="priority" name="priority">
+          {% for p in priorities %}<option value="{{ p.key }}" {% if p.key == form.priority %}selected{% endif %}>{{ p.label }}</option>{% endfor %}
+        </select></div>
+      <div class="field full"><label for="service_id">Service concerné <span class="muted">(facultatif)</span></label>
+        <select id="service_id" name="service_id">
+          <option value="">— Aucun —</option>
+          {% for s in services %}<option value="{{ s.id }}" {% if s.sid == form.service_id %}selected{% endif %}>#{{ s.id }} · {{ s.product_name }}{% if s.label %} — {{ s.label }}{% endif %}{% if s.hostname %} ({{ s.hostname }}){% endif %}</option>{% endfor %}
+        </select></div>
+      <div class="field full"><label for="body">Message</label>
+        <textarea id="body" name="body" required rows="10" maxlength="20000">{{ form.body }}</textarea>
+        <div class="help">Ne communiquez jamais votre mot de passe de compte.</div></div>
+    </div>
+    <div class="card-footer">
+      <a class="btn btn-ghost" href="/client/tickets">Annuler</a>
+      <button class="btn btn-primary" type="submit">Envoyer</button>
+    </div>
+  </form>
+</div>
+{% endblock content %}

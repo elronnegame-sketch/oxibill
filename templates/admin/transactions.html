@@ -1,0 +1,54 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Transactions{% endblock title %}
+{% block page_title %}Transactions{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Transactions</h1><p>{{ count }} transaction{% if count > 1 %}s{% endif %} · encaissements nets (hors crédit interne) : <strong>{{ sum | money(symbol=currency) }}</strong></p></div>
+</div>
+<form class="card mb-2" method="get" action="/admin/transactions">
+  <div class="row">
+    <input type="search" name="q" value="{{ q.q | default(value='') }}" placeholder="E-mail, référence, n° de facture" style="flex:1;min-width:220px">
+    {% set g = q.gateway | default(value="") %}
+    <select name="gateway" style="width:auto">
+      <option value="">Toutes les passerelles</option>
+      <option value="stripe" {% if g == "stripe" %}selected{% endif %}>Stripe</option>
+      <option value="paypal" {% if g == "paypal" %}selected{% endif %}>PayPal</option>
+      <option value="bank" {% if g == "bank" %}selected{% endif %}>Virement</option>
+      <option value="credit" {% if g == "credit" %}selected{% endif %}>Crédit</option>
+      <option value="manual" {% if g == "manual" %}selected{% endif %}>Manuel</option>
+    </select>
+    {% set s = q.status | default(value="") %}
+    <select name="status" style="width:auto">
+      <option value="">Tous les statuts</option>
+      <option value="completed" {% if s == "completed" %}selected{% endif %}>Terminées</option>
+      <option value="refunded" {% if s == "refunded" %}selected{% endif %}>Remboursements</option>
+    </select>
+    <label class="row small muted" style="margin:0">Du <input type="date" name="from" value="{{ q.from | default(value='') }}" style="width:auto"></label>
+    <label class="row small muted" style="margin:0">au <input type="date" name="to" value="{{ q.to | default(value='') }}" style="width:auto"></label>
+    <button class="btn">Filtrer</button>
+    {% if q.q or q.gateway or q.status or q.from or q.to %}<a class="btn btn-ghost" href="/admin/transactions">Réinitialiser</a>{% endif %}
+  </div>
+</form>
+<div class="card card-flush">
+  {% if transactions | length == 0 %}<div class="empty">Aucune transaction.</div>{% else %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>#</th><th>Date</th><th>Client</th><th>Facture</th><th>Passerelle</th><th>Référence</th><th class="right">Montant</th><th>Statut</th></tr></thead>
+    <tbody>
+    {% for t in transactions %}
+      <tr>
+        <td class="muted">{{ t.id }}</td>
+        <td class="nowrap">{{ t.date | date_fr(time=true) }}</td>
+        <td><a href="/admin/users/{{ t.user_id }}">{{ t.email }}</a></td>
+        <td>{% if t.invoice_id %}<a class="mono" href="/admin/invoices/{{ t.invoice_id }}">{{ t.number }}</a>{% else %}—{% endif %}</td>
+        <td>{{ t.gateway_label }}</td>
+        <td class="mono small">{{ t.reference | default(value="—") }}</td>
+        <td class="right nowrap">{{ t.amount | money(symbol=currency) }}</td>
+        <td><span class="badge badge-{{ t.status | status_class }}">{{ t.status | status_label }}</span></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</div>
+{% include "admin/partials/pagination.html" %}
+{% endblock content %}

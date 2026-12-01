@@ -1,0 +1,46 @@
+{% extends "layouts/admin.html" %}
+{% block title %}{% if is_new %}Nouvel utilisateur{% else %}Modifier {{ u.email }}{% endif %}{% endblock title %}
+{% block page_title %}Utilisateurs{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>{% if is_new %}Nouvel utilisateur{% else %}Modifier le profil{% endif %}</h1>{% if not is_new %}<p>{{ u.email }}</p>{% endif %}</div>
+  <a class="btn btn-ghost" href="{% if is_new %}/admin/users{% else %}/admin/users/{{ u.id }}{% endif %}">← Retour</a>
+</div>
+<form method="post" action="{% if is_new %}/admin/users{% else %}/admin/users/{{ u.id }}{% endif %}" class="card" style="max-width:860px">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <h3>Identité</h3>
+  <div class="form-grid">
+    <div class="field full"><label for="email">Adresse e-mail <span class="text-danger">*</span></label><input id="email" type="email" name="email" value="{{ u.email | default(value='') }}" required autocomplete="off"></div>
+    <div class="field"><label for="first_name">Prénom</label><input id="first_name" name="first_name" value="{{ u.first_name | default(value='') }}"></div>
+    <div class="field"><label for="last_name">Nom</label><input id="last_name" name="last_name" value="{{ u.last_name | default(value='') }}"></div>
+    <div class="field"><label for="company">Société</label><input id="company" name="company" value="{{ u.company | default(value='') }}"></div>
+    <div class="field"><label for="vat_number">N° de TVA intracommunautaire</label><input id="vat_number" name="vat_number" value="{{ u.vat_number | default(value='') }}"></div>
+    <div class="field"><label for="phone">Téléphone</label><input id="phone" type="tel" name="phone" value="{{ u.phone | default(value='') }}"></div>
+    <div class="field"><label for="language">Langue</label>
+      <select id="language" name="language">
+        <option value="fr" {% if u.language == "fr" %}selected{% endif %}>Français</option>
+        <option value="en" {% if u.language == "en" %}selected{% endif %}>Anglais</option>
+      </select></div>
+  </div>
+  <h3 class="mt-2">Adresse</h3>
+  <div class="form-grid">
+    <div class="field full"><label for="address">Adresse</label><input id="address" name="address" value="{{ u.address | default(value='') }}"></div>
+    <div class="field"><label for="zip">Code postal</label><input id="zip" name="zip" value="{{ u.zip | default(value='') }}"></div>
+    <div class="field"><label for="city">Ville</label><input id="city" name="city" value="{{ u.city | default(value='') }}"></div>
+    <div class="field"><label for="country">Pays (code ISO à 2 lettres)</label><input id="country" name="country" maxlength="2" value="{{ u.country | default(value='FR') }}" style="text-transform:uppercase"></div>
+  </div>
+  <h3 class="mt-2">Compte</h3>
+  <div class="form-grid">
+    {% if is_new %}
+    <div class="field"><label for="password">Mot de passe</label><input id="password" type="password" name="password" autocomplete="new-password" minlength="8"><div class="help">Laisser vide pour en générer un automatiquement (affiché une seule fois).</div></div>
+    <div class="field"><label for="role">Rôle</label><select id="role" name="role"><option value="client">Client</option><option value="admin">Administrateur</option></select></div>
+    {% endif %}
+    <div class="field full"><label class="check"><input type="checkbox" name="email_verified" value="1" {% if u.email_verified %}checked{% endif %}> Adresse e-mail vérifiée</label></div>
+    {% if is_new %}<div class="field full"><label class="check"><input type="checkbox" name="send_welcome" value="1"> Envoyer l'e-mail de bienvenue</label></div>{% endif %}
+  </div>
+  <div class="card-footer">
+    <a class="btn btn-ghost" href="{% if is_new %}/admin/users{% else %}/admin/users/{{ u.id }}{% endif %}">Annuler</a>
+    <button class="btn btn-primary">{% if is_new %}Créer le compte{% else %}Enregistrer{% endif %}</button>
+  </div>
+</form>
+{% endblock content %}

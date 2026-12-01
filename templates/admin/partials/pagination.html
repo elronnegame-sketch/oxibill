@@ -1,0 +1,13 @@
+{# Pagination admin : inclure avec une variable `pager` (voir admin::dashboard::pager). #}
+{% if pager and pager.pages > 1 %}
+<nav class="pagination" aria-label="Pagination">
+  {% if pager.prev %}<a href="{{ pager.prev }}" aria-label="Page précédente">‹</a>{% endif %}
+  {% for l in pager.links %}
+    {% if l.gap %}<span class="muted">…</span>
+    {% elif l.current %}<span class="current" aria-current="page">{{ l.n }}</span>
+    {% else %}<a href="{{ l.url }}">{{ l.n }}</a>{% endif %}
+  {% endfor %}
+  {% if pager.next %}<a href="{{ pager.next }}" aria-label="Page suivante">›</a>{% endif %}
+</nav>
+{% endif %}
+{% if pager %}<p class="center muted small mt-1">{{ pager.total }} résultat{% if pager.total > 1 %}s{% endif %}</p>{% endif %}

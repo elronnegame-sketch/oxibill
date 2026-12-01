@@ -1,0 +1,90 @@
+{% extends "layouts/site.html" %}
+{% block title %}Panier{% endblock title %}
+{% block content %}
+<section class="page-hero"><div class="container"><h1>Votre panier</h1></div></section>
+<div class="container section">
+{% if items | length == 0 %}
+  {% set empty_icon = "🛒" %}{% set empty_title = "Votre panier est vide" %}{% set empty_text = "Parcourez nos offres et configurez votre premier service." %}{% set empty_link = "/store" %}{% set empty_label = "Voir la boutique" %}
+  <div class="card">{% include "partials/empty.html" %}</div>
+{% else %}
+  {% if quote_error %}<div class="alert alert-warning">{{ quote_error }}</div>{% endif %}
+  <div class="config-layout">
+    <div class="stack">
+      {% if quote and quote.lines %}
+        {% for l in quote.lines %}
+        <div class="card cart-line">
+          <div class="row-between">
+            <div>
+              <h3 class="mb-0">{{ l.product_name }}</h3>
+              <div class="small muted">{{ l.cycle | cycle_label }}{% if l.template_name %} · {{ l.template_name }}{% endif %}{% if l.hostname %} · {{ l.hostname }}{% endif %}</div>
+            </div>
+            <div class="right">
+              <div class="cart-price">{{ l.recurring | money(symbol=currency) }}</div>
+              <div class="small muted">{% if l.cycle == "onetime" %}paiement unique{% else %}{{ l.cycle | cycle_label | lower }}{% endif %}</div>
+            </div>
+          </div>
+          {% if l.details | length > 0 %}
+          <dl class="cart-details">
+            {% for d in l.details %}<div class="row-between"><dt>{{ d.0 }}</dt><dd>{{ d.1 | money(symbol=currency) }}</dd></div>{% endfor %}
+            {% if l.has_setup %}<div class="row-between"><dt>Frais d'installation</dt><dd>{{ l.setup_fee | money(symbol=currency) }}</dd></div>{% endif %}
+          </dl>
+          {% endif %}
+          <div class="row-between cart-actions">
+            <span class="small">À payer aujourd'hui : <strong>{{ l.due_today | money(symbol=currency) }}</strong></span>
+            <div class="row">
+              {% if l.product_slug %}<a class="btn btn-sm" href="/product/{{ l.product_slug }}?edit={{ l.index }}">Modifier</a>{% endif %}
+              <form method="post" action="/cart/remove" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="index" value="{{ l.index }}"><button class="btn btn-sm btn-ghost text-danger" data-confirm="Retirer cet article du panier ?">Supprimer</button></form>
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+      {% else %}
+        {% for it in items %}
+        <div class="card cart-line">
+          <div class="row-between">
+            <div><h3 class="mb-0">{{ it.product_name }}</h3><div class="small muted">{{ it.cycle | cycle_label }}{% if it.hostname %} · {{ it.hostname }}{% endif %}</div></div>
+            <div class="row">
+              {% if it.product_slug %}<a class="btn btn-sm" href="/product/{{ it.product_slug }}?edit={{ it.index }}">Modifier</a>{% endif %}
+              <form method="post" action="/cart/remove" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="index" value="{{ it.index }}"><button class="btn btn-sm btn-ghost text-danger" data-confirm="Retirer cet article du panier ?">Supprimer</button></form>
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+      {% endif %}
+      <div class="row-between">
+        <a class="btn btn-ghost" href="/store">← Continuer mes achats</a>
+        <form method="post" action="/cart/clear" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-ghost btn-sm" data-confirm="Vider entièrement le panier ?">Vider le panier</button></form>
+      </div>
+    </div>
+
+    <aside class="card summary">
+      <h3>Résumé</h3>
+      <form method="post" action="/cart/coupon" class="coupon-form">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <label for="coupon">Code promo</label>
+        <div class="input-group">
+          <input id="coupon" name="code" value="{{ coupon | default(value='') }}" placeholder="PROMO2026" maxlength="64" autocomplete="off">
+          <button class="btn">Appliquer</button>
+        </div>
+        {% if coupon %}<button class="btn btn-ghost btn-sm mt-1" name="remove" value="1">Retirer le code</button>{% endif %}
+        {% if quote and quote.coupon_error %}<div class="help text-danger">{{ quote.coupon_error }}</div>{% endif %}
+      </form>
+      {% if quote %}
+      <dl class="summary-lines">
+        <div class="row-between"><dt>Sous-total</dt><dd>{{ quote.subtotal | money(symbol=currency) }}</dd></div>
+        {% if quote.has_discount %}<div class="row-between text-success"><dt>Remise{% if quote.coupon %} ({{ quote.coupon }}){% endif %}</dt><dd>−{{ quote.discount | money(symbol=currency) }}</dd></div>{% endif %}
+        <div class="row-between"><dt>TVA ({{ quote.tax_rate }} %)</dt><dd>{{ quote.tax | money(symbol=currency) }}</dd></div>
+      </dl>
+      <div class="summary-total"><span>Total TTC</span><strong>{{ quote.total | money(symbol=currency) }}</strong></div>
+      {% endif %}
+      <form method="post" action="/checkout">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <label class="check small"><input type="checkbox" name="accept_terms" value="1" required> J'accepte les <a href="/page/cgv" target="_blank" rel="noopener">conditions générales de vente</a></label>
+        <button class="btn btn-primary btn-block btn-lg mt-2" {% if quote_error %}disabled{% endif %}>{% if user %}Commander et payer{% else %}Se connecter pour commander{% endif %}</button>
+      </form>
+      {% if not user %}<p class="small muted mt-1">Pas encore de compte ? <a href="/register?next=/cart">Créez-en un</a> en une minute.</p>{% endif %}
+    </aside>
+  </div>
+{% endif %}
+</div>
+{% endblock content %}

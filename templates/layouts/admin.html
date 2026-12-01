@@ -1,0 +1,49 @@
+{% extends "layouts/base.html" %}
+{% block body_class %}app admin{% endblock body_class %}
+{% block body %}
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="/admin"><span class="brand-dot"></span>{{ site.site_name }} <span class="badge badge-info">Admin</span></a>
+    <nav class="side-nav">
+      <a href="/admin" class="{% if path == '/admin' %}active{% endif %}"><i>▦</i>Tableau de bord</a>
+      <div class="side-sep">Clients</div>
+      <a href="/admin/users" class="{% if path is starting_with('/admin/users') %}active{% endif %}"><i>☺</i>Utilisateurs</a>
+      <a href="/admin/services" class="{% if path is starting_with('/admin/services') %}active{% endif %}"><i>◫</i>Services</a>
+      <a href="/admin/orders" class="{% if path is starting_with('/admin/orders') %}active{% endif %}"><i>☰</i>Commandes</a>
+      <a href="/admin/tickets" class="{% if path is starting_with('/admin/tickets') %}active{% endif %}"><i>✉</i>Tickets</a>
+      <div class="side-sep">Facturation</div>
+      <a href="/admin/invoices" class="{% if path is starting_with('/admin/invoices') %}active{% endif %}"><i>€</i>Factures</a>
+      <a href="/admin/transactions" class="{% if path is starting_with('/admin/transactions') %}active{% endif %}"><i>⇄</i>Transactions</a>
+      <a href="/admin/coupons" class="{% if path is starting_with('/admin/coupons') %}active{% endif %}"><i>%</i>Coupons</a>
+      <div class="side-sep">Catalogue</div>
+      <a href="/admin/categories" class="{% if path is starting_with('/admin/categories') %}active{% endif %}"><i>▤</i>Catégories</a>
+      <a href="/admin/products" class="{% if path is starting_with('/admin/products') %}active{% endif %}"><i>◧</i>Produits</a>
+      <div class="side-sep">Infrastructure</div>
+      <a href="/admin/servers" class="{% if path is starting_with('/admin/servers') %}active{% endif %}"><i>▣</i>Serveurs & panels</a>
+      <a href="/admin/ip-pools" class="{% if path is starting_with('/admin/ip-pools') %}active{% endif %}"><i>⌖</i>Pools d'IP</a>
+      <div class="side-sep">Site</div>
+      <a href="/admin/theme" class="{% if path is starting_with('/admin/theme') %}active{% endif %}"><i>◐</i>Thème</a>
+      <a href="/admin/pages" class="{% if path is starting_with('/admin/pages') %}active{% endif %}"><i>▢</i>Pages</a>
+      <a href="/admin/announcements" class="{% if path is starting_with('/admin/announcements') %}active{% endif %}"><i>✦</i>Annonces</a>
+      <a href="/admin/email-templates" class="{% if path is starting_with('/admin/email-templates') %}active{% endif %}"><i>✉</i>Modèles d'e-mails</a>
+      <div class="side-sep">Système</div>
+      <a href="/admin/settings" class="{% if path is starting_with('/admin/settings') %}active{% endif %}"><i>⚙</i>Paramètres</a>
+      <a href="/admin/logs" class="{% if path is starting_with('/admin/logs') %}active{% endif %}"><i>≡</i>Journal</a>
+      <div class="side-sep"></div>
+      <a href="/client"><i>←</i>Espace client</a>
+    </nav>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <button class="btn btn-ghost btn-icon nav-burger" data-toggle="#sidebar" aria-label="Menu">☰</button>
+      <div class="topbar-title">{% block page_title %}{% endblock page_title %}</div>
+      <div class="topbar-actions">
+        <form class="topbar-search hide-sm" action="/admin/users" method="get"><input name="q" placeholder="Rechercher un client…"></form>
+        <button class="btn btn-ghost btn-icon" data-mode-toggle title="Mode clair / sombre">◐</button>
+        <form method="post" action="/logout"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-ghost btn-sm">Déconnexion</button></form>
+      </div>
+    </header>
+    <section class="content" id="main-content">{% block content %}{% endblock content %}</section>
+  </div>
+</div>
+{% endblock body %}

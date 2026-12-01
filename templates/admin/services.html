@@ -1,0 +1,52 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Services{% endblock title %}
+{% block page_title %}Services{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Services</h1><p>{% if f.user_label %}Services de <a href="/admin/users/{{ f.user }}">{{ f.user_label }}</a>{% else %}Tous les services clients.{% endif %}</p></div>
+</div>
+<form class="card mb-2" method="get" action="/admin/services">
+  {% if f.user %}<input type="hidden" name="user" value="{{ f.user }}">{% endif %}
+  <div class="row">
+    <input type="search" name="q" value="{{ f.q }}" placeholder="Libellé, hôte, IP, e-mail, ID distant, #id" style="flex:1;min-width:220px">
+    <select name="status" style="width:auto">
+      <option value="">Tous les statuts</option>
+      <option value="live" {% if f.status == "live" %}selected{% endif %}>En service (actifs, suspendus, en cours)</option>
+      {% for st in statuses %}<option value="{{ st.0 }}" {% if f.status == st.0 %}selected{% endif %}>{{ st.1 }}</option>{% endfor %}
+    </select>
+    <select name="server" style="width:auto">
+      <option value="">Tous les serveurs</option>
+      {% for sv in servers %}<option value="{{ sv.id }}" {% if f.server == sv.id %}selected{% endif %}>{{ sv.name }}</option>{% endfor %}
+    </select>
+    <select name="product" style="width:auto">
+      <option value="">Tous les produits</option>
+      {% for p in products %}<option value="{{ p.id }}" {% if f.product == p.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+    </select>
+    <button class="btn">Filtrer</button>
+    <a class="btn btn-ghost" href="/admin/services">Réinitialiser</a>
+  </div>
+</form>
+<div class="card card-flush">
+  {% if services | length == 0 %}<div class="empty">Aucun service ne correspond à ces critères.</div>{% else %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>#</th><th>Service</th><th>Client</th><th>Serveur</th><th>Prix</th><th>Échéance</th><th>Statut</th><th></th></tr></thead>
+    <tbody>
+    {% for s in services %}
+      <tr>
+        <td class="muted">{{ s.id }}</td>
+        <td><a href="/admin/services/{{ s.id }}"><strong>{{ s.label }}</strong></a>
+          <div class="muted small">{% if s.hostname %}{{ s.hostname }}{% endif %}{% if s.ip %} · <span class="mono">{{ s.ip }}</span>{% endif %}{% if s.product and s.product != s.label %} · {{ s.product }}{% endif %}</div></td>
+        <td><a href="/admin/users/{{ s.user_id }}">{{ s.user_name }}</a></td>
+        <td>{% if s.server %}{{ s.server }}{% else %}<span class="muted">—</span>{% endif %}{% if s.external_id %}<div class="muted small mono">{{ s.external_id }}</div>{% endif %}</td>
+        <td class="nowrap">{{ s.price | money(symbol=currency) }}<div class="muted small">{{ s.billing_cycle | cycle_label }}</div></td>
+        <td class="nowrap">{% if s.next_due %}{{ s.next_due | date_fr }}{% else %}—{% endif %}</td>
+        <td><span class="badge badge-{{ s.status | status_class }}">{{ s.status | status_label }}</span>{% if s.cancel_requested %}<div><span class="badge badge-warning">Résiliation demandée</span></div>{% endif %}</td>
+        <td class="actions"><a class="btn btn-sm" href="/admin/services/{{ s.id }}">Gérer</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</div>
+{% include "admin/partials/pagination.html" %}
+{% endblock content %}

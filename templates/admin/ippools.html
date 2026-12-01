@@ -1,0 +1,62 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Pools d'IP{% endblock title %}
+{% block page_title %}Pools d'IP{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Pools d'IP</h1>
+    <p>Plages d'adresses attribuées automatiquement aux VPS lors du provisioning.</p>
+  </div>
+  <a class="btn btn-primary" href="/admin/ip-pools/new">+ Nouveau pool</a>
+</div>
+
+<div class="grid grid-4 mb-2">
+  <div class="card stat"><span class="stat-label">Adresses</span><span class="stat-value">{{ totals.total }}</span><span class="stat-sub">{{ pools | length }} pool{% if pools | length > 1 %}s{% endif %}</span></div>
+  <div class="card stat"><span class="stat-label">Libres</span><span class="stat-value text-success">{{ totals.free }}</span></div>
+  <div class="card stat"><span class="stat-label">Attribuées</span><span class="stat-value">{{ totals.assigned }}</span></div>
+  <div class="card stat"><span class="stat-label">Réservées</span><span class="stat-value text-warning">{{ totals.reserved }}</span></div>
+</div>
+
+<div class="card card-flush">
+  {% if pools %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Nom</th><th>Réseau</th><th>Passerelle</th><th>Serveur</th><th style="min-width:220px">Occupation</th><th class="right">Libres</th><th class="actions"></th></tr></thead>
+      <tbody>
+      {% for r in pools %}{% set p = r.pool %}{% set s = r.stats %}
+        <tr>
+          <td>
+            <a href="/admin/ip-pools/{{ p.id }}"><strong>{{ p.name }}</strong></a>
+            <div class="small muted">IPv{{ p.family }}{% if p.vlan %} · VLAN {{ p.vlan }}{% endif %}{% if p.bridge %} · {{ p.bridge }}{% endif %}{% if r.products %} · {{ r.products }} produit{% if r.products > 1 %}s{% endif %}{% endif %}</div>
+          </td>
+          <td class="mono">{{ p.cidr }}</td>
+          <td class="mono">{% if p.gateway %}{{ p.gateway }}{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td>{% if r.server_name %}<a href="/admin/servers/{{ p.server_id }}">{{ r.server_name }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td>
+            {% if s.total > 0 %}
+            <div class="progress {% if s.used_pct >= 95 %}crit{% elif s.used_pct >= 80 %}warn{% endif %}" title="{{ s.assigned }} attribuée(s), {{ s.reserved }} réservée(s) sur {{ s.total }}" style="display:flex">
+              <span style="width:{{ s.assigned_pct }}%"></span><span style="width:{{ s.reserved_pct }}%;background:var(--warning)"></span>
+            </div>
+            <div class="small muted mt-1">{{ s.used_pct }} % utilisé · {{ s.assigned }}/{{ s.total }}</div>
+            {% else %}
+            <span class="badge badge-warning">Vide</span> <span class="small muted">à remplir</span>
+            {% endif %}
+          </td>
+          <td class="right"><strong class="{% if s.free == 0 %}text-danger{% else %}text-success{% endif %}">{{ s.free }}</strong></td>
+          <td class="actions">
+            <a class="btn btn-ghost btn-sm" href="/admin/ip-pools/{{ p.id }}">Adresses</a>
+            <a class="btn btn-ghost btn-sm" href="/admin/ip-pools/{{ p.id }}/edit">Modifier</a>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">
+    <p>Aucun pool d'IP pour l'instant.</p>
+    <a class="btn btn-primary" href="/admin/ip-pools/new">Créer un premier pool</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock content %}

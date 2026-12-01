@@ -1,0 +1,8 @@
+{% extends "layouts/site.html" %}
+{% block title %}{{ page.title }}{% endblock title %}
+{% block content %}
+<section class="page-hero"><div class="container"><h1>{{ page.title }}</h1>
+{% if not page.published %}<p><span class="badge badge-warning">Brouillon — visible uniquement par les administrateurs</span></p>{% endif %}
+</div></section>
+<div class="container section"><article class="card prose prose-page">{{ page.body | safe }}</article></div>
+{% endblock content %}

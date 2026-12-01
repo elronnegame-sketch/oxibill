@@ -1,0 +1,18 @@
+{% extends "layouts/site.html" %}
+{% block title %}{{ announcement.title }}{% endblock title %}
+{% block content %}
+<section class="page-hero"><div class="container">
+  <nav class="breadcrumb small" aria-label="Fil d'Ariane"><a href="/">Accueil</a> / <a href="/announcements">Annonces</a></nav>
+  <h1>{{ announcement.title }}</h1><p class="muted">Publiée le {{ announcement.created_at | date_fr(time=true) }}</p>
+</div></section>
+<div class="container section">
+  <div class="config-layout">
+    <article class="card prose">{{ announcement.body_html | safe }}</article>
+    {% if others | length > 0 %}
+    <aside class="card summary"><h3>Autres annonces</h3>
+      <ul class="link-list">{% for a in others %}<li><a href="/announcements/{{ a.id }}">{{ a.title }}</a><span class="small muted">{{ a.created_at | date_fr }}</span></li>{% endfor %}</ul>
+    </aside>
+    {% endif %}
+  </div>
+</div>
+{% endblock content %}

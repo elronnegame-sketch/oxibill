@@ -1,0 +1,54 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Utilisateurs{% endblock title %}
+{% block page_title %}Utilisateurs{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Utilisateurs</h1><p>Clients et administrateurs.</p></div>
+  <a class="btn btn-primary" href="/admin/users/new">+ Nouvel utilisateur</a>
+</div>
+<form class="card mb-2" method="get" action="/admin/users">
+  <div class="row">
+    <input type="search" name="q" value="{{ q }}" placeholder="E-mail, nom, société ou #id" style="flex:1;min-width:220px">
+    <select name="role" style="width:auto">
+      <option value="">Tous les rôles</option>
+      <option value="client" {% if role == "client" %}selected{% endif %}>Clients</option>
+      <option value="admin" {% if role == "admin" %}selected{% endif %}>Administrateurs</option>
+    </select>
+    <select name="status" style="width:auto">
+      <option value="">Tous les états</option>
+      <option value="active" {% if status == "active" %}selected{% endif %}>Actifs</option>
+      <option value="locked" {% if status == "locked" %}selected{% endif %}>Verrouillés</option>
+    </select>
+    <button class="btn">Filtrer</button>
+    {% if q or role or status %}<a class="btn btn-ghost" href="/admin/users">Réinitialiser</a>{% endif %}
+  </div>
+</form>
+<div class="card card-flush">
+  {% if users | length == 0 %}<div class="empty">Aucun utilisateur ne correspond à ces critères.</div>{% else %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>#</th><th>Utilisateur</th><th>Société</th><th>Services</th><th>Crédit</th><th>Impayé</th><th>Inscription</th><th></th></tr></thead>
+    <tbody>
+    {% for u in users %}
+      <tr>
+        <td class="muted">{{ u.id }}</td>
+        <td>
+          <a href="/admin/users/{{ u.id }}"><strong>{% if u.first_name or u.last_name %}{{ u.first_name }} {{ u.last_name }}{% else %}{{ u.email }}{% endif %}</strong></a>
+          {% if u.role == "admin" %}<span class="badge badge-info">Admin</span>{% endif %}
+          {% if u.locked %}<span class="badge badge-danger">Verrouillé</span>{% endif %}
+          {% if u.has_2fa %}<span class="badge badge-success" title="Double authentification active">2FA</span>{% endif %}
+          <div class="muted small">{{ u.email }}</div>
+        </td>
+        <td>{% if u.company %}{{ u.company }}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td>{{ u.services }}</td>
+        <td class="nowrap">{{ u.credit | money(symbol=currency) }}</td>
+        <td class="nowrap {% if u.unpaid > 0 %}text-warning{% endif %}">{{ u.unpaid | money(symbol=currency) }}</td>
+        <td class="nowrap">{{ u.created_at | date_fr }}</td>
+        <td class="actions"><a class="btn btn-sm" href="/admin/users/{{ u.id }}">Ouvrir</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</div>
+{% include "admin/partials/pagination.html" %}
+{% endblock content %}

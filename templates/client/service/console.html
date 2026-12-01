@@ -1,0 +1,81 @@
+{% extends "layouts/base.html" %}
+{% block title %}Console · {{ service.label | default(value=service.hostname) | default(value="Service") }}{% endblock title %}
+{% block body_class %}console-page{% endblock body_class %}
+{% block head %}
+<style>
+html,body{height:100%}
+body.console-page{display:flex;flex-direction:column;height:100vh;overflow:hidden;background:var(--bg)}
+.cbar{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--border);background:var(--surface);flex-wrap:wrap}
+.cbar .title{font-weight:650;margin-right:auto;display:flex;align-items:center;gap:10px;min-width:0}
+.cbar .title span.name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cbar .group{display:flex;gap:6px;flex-wrap:wrap}
+[hidden]{display:none!important}
+.cstage{flex:1;min-height:0;position:relative;background:#000}
+#vnc-screen{position:absolute;inset:0}
+#term{position:absolute;inset:0;padding:8px 10px}
+#ext-frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
+.cstatus{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;color:#cbd5e1;z-index:5;max-width:90%}
+.cstatus .btn{margin-top:12px}
+.cinput{display:flex;gap:8px;padding:8px 14px;border-top:1px solid var(--border);background:var(--surface)}
+.cinput input{font-family:var(--mono)}
+.cstats{display:flex;gap:14px;font-size:.85em;color:var(--muted)}
+.cstats b{color:var(--text);font-weight:600}
+.clip{position:absolute;top:10px;right:10px;width:min(380px,90vw);z-index:10;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px;box-shadow:var(--shadow)}
+.clip textarea{min-height:120px;font-family:var(--mono);font-size:13px}
+.state-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--muted)}
+.state-dot.on{background:var(--success)}.state-dot.off{background:var(--danger)}.state-dot.mid{background:var(--warning)}
+</style>
+{% endblock head %}
+{% block body %}
+{# Le type réel (vnc | terminal | external) est donné par /console/info : les éléments propres à chaque type
+   sont masqués (data-kind) jusqu'à la réponse. #}
+<div class="cbar">
+  <div class="title">
+    <a class="btn btn-ghost btn-sm" href="/client/services/{{ service.id }}" title="Retour au service">←</a>
+    <span class="state-dot" id="c-dot"></span>
+    <span class="name">{{ service.label | default(value=service.hostname) | default(value="Service") }}</span>
+    <span class="muted small" id="c-state">Connexion…</span>
+  </div>
+  <div class="cstats hide-sm" data-kind="terminal" hidden><span>CPU <b id="s-cpu">—</b></span><span>RAM <b id="s-mem">—</b></span><span>Disque <b id="s-disk">—</b></span></div>
+  {% if caps.power %}
+  <div class="group" id="power-group">
+    <button class="btn btn-sm btn-success" data-power="start">▶ Démarrer</button>
+    <button class="btn btn-sm" data-power="restart">↻ Redémarrer</button>
+    <button class="btn btn-sm btn-warning" data-power="shutdown" data-power-terminal="stop">⏻ Arrêter</button>
+    <button class="btn btn-sm btn-danger" data-power="stop" data-power-terminal="kill">✕ Forcer</button>
+  </div>
+  {% endif %}
+  <div class="group">
+    <button class="btn btn-sm" id="btn-cad" data-kind="vnc" hidden disabled>Ctrl+Alt+Suppr</button>
+    <button class="btn btn-sm" id="btn-clip" data-kind="vnc" hidden disabled>Presse-papier</button>
+    <button class="btn btn-sm" id="btn-scale" data-kind="vnc" hidden title="Adapter l'écran à la fenêtre">Ajuster</button>
+    <button class="btn btn-sm" id="btn-clear" data-kind="terminal" hidden>Effacer</button>
+    <a class="btn btn-sm btn-primary" id="btn-ext" data-kind="external" href="#" target="_blank" rel="noopener" hidden>Ouvrir la console ↗</a>
+    <button class="btn btn-sm" id="btn-frame" data-kind="external" hidden>Afficher ici</button>
+    <button class="btn btn-sm" id="btn-reconnect" hidden>Reconnecter</button>
+    <button class="btn btn-sm" id="btn-fs" title="Plein écran">⛶ Plein écran</button>
+  </div>
+</div>
+
+<div class="cstage" id="stage">
+  <div id="vnc-screen" data-kind="vnc" hidden></div>
+  <div id="term" data-kind="terminal" hidden></div>
+  <iframe id="ext-frame" hidden title="Console" referrerpolicy="no-referrer"></iframe>
+  <div class="cstatus" id="c-msg">Connexion à la console…</div>
+  <div class="clip" id="clip-panel" hidden>
+    <div class="row-between mb-2"><strong>Presse-papier distant</strong><button class="btn btn-ghost btn-sm" id="clip-close">×</button></div>
+    <textarea id="clip-text" placeholder="Le texte copié sur la machine apparaît ici. Saisissez du texte puis « Envoyer » pour le coller côté machine."></textarea>
+    <div class="row mt-1"><button class="btn btn-sm btn-primary" id="clip-send">Envoyer</button><button class="btn btn-sm" id="clip-type" title="Tape le texte caractère par caractère (utile si le presse-papier n'est pas pris en charge)">Taper le texte</button></div>
+  </div>
+</div>
+
+<form class="cinput" id="cmd-form" data-kind="terminal" autocomplete="off" hidden>
+  <input type="text" id="cmd" placeholder="Saisissez une commande…" aria-label="Commande" spellcheck="false" disabled>
+  <button class="btn btn-primary" id="cmd-send" data-no-loading="1" disabled>Envoyer</button>
+</form>
+{% endblock body %}
+
+{% block scripts %}
+<script>window.OXI_CONSOLE = { id: {{ service.id }}, hint: "{{ console_kind }}" };</script>
+<script src="/static/js/console.js?v={{ version }}"></script>
+{% endblock scripts %}

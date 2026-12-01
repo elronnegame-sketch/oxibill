@@ -1,0 +1,60 @@
+{% extends "layouts/admin.html" %}
+{% block title %}{{ tpl_path }}{% endblock title %}
+{% block page_title %}Éditeur de templates{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <nav class="breadcrumb small"><a href="/admin/theme">Thème</a> / <a href="/admin/theme/templates">Templates</a> / <span class="mono">{{ tpl_path }}</span></nav>
+    <h1 class="mono tpl-title">{{ tpl_path }}</h1>
+    <p>
+      {% if source == "override" %}<span class="badge badge-warning">Modifié</span> Version personnalisée (<code>themes/_overrides/{{ tpl_path }}</code>).
+      {% elif source == "theme" %}<span class="badge badge-info">Thème « {{ active_theme }} »</span> Fourni par le thème actif.
+      {% else %}<span class="badge">Par défaut</span> Template d'origine.{% endif %}
+    </p>
+  </div>
+  <div class="row">
+    {% if source == "override" %}
+    <form method="post" action="/admin/theme/templates/revert" class="inline">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="path" value="{{ tpl_path }}">
+      <button class="btn btn-danger" data-confirm="Supprimer vos modifications et revenir à la version d'origine ?">Revenir à l'original</button>
+    </form>
+    {% endif %}
+    <button class="btn btn-primary" form="tpl-form">Enregistrer</button>
+  </div>
+</div>
+
+{% if draft_error %}
+<div class="alert alert-error"><strong>Erreur de syntaxe — rien n'a été enregistré.</strong> Votre saisie est conservée ci-dessous.<pre class="tpl-error">{{ draft_error }}</pre></div>
+{% endif %}
+
+<form method="post" action="/admin/theme/templates/save" id="tpl-form">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <input type="hidden" name="path" value="{{ tpl_path }}">
+  <textarea name="content" class="code code-editor" spellcheck="false" aria-label="Contenu du template">{{ content }}</textarea>
+  <div class="row-between mt-1">
+    <span class="small muted">Syntaxe Tera. Le template est validé avant d'être enregistré. Raccourci : Ctrl/⌘ + S.</span>
+    <button class="btn btn-primary">Enregistrer</button>
+  </div>
+</form>
+
+{% if source == "override" and original %}
+<details class="card mt-3">
+  <summary><strong>Voir la version d'origine</strong></summary>
+  <pre class="tpl-original">{{ original }}</pre>
+</details>
+{% endif %}
+{% endblock content %}
+{% block scripts %}
+<script>
+(function () {
+  var ta = document.querySelector('.code-editor'), form = document.getElementById('tpl-form'), dirty = false;
+  ta.addEventListener('input', function () { dirty = true; });
+  ta.addEventListener('keydown', function (e) {
+    if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); var s = ta.selectionStart, en = ta.selectionEnd; ta.setRangeText('  ', s, en, 'end'); dirty = true; }
+    if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); dirty = false; form.requestSubmit(); }
+  });
+  form.addEventListener('submit', function () { dirty = false; });
+  window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+})();
+</script>
+{% endblock scripts %}

@@ -1,0 +1,32 @@
+{% extends "layouts/admin.html" %}
+{% block title %}{% if coupon %}Coupon {{ coupon.code }}{% else %}Nouveau coupon{% endif %}{% endblock title %}
+{% block page_title %}Coupons{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>{% if coupon %}Coupon {{ coupon.code }}{% else %}Nouveau coupon{% endif %}</h1><p><a href="/admin/coupons">← Coupons</a></p></div>
+</div>
+<form class="card" method="post" action="{% if coupon %}/admin/coupons/{{ coupon.id }}{% else %}/admin/coupons{% endif %}">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <div class="form-grid">
+    <div class="field"><label for="code">Code</label><input id="code" name="code" value="{{ coupon.code | default(value='') }}" required maxlength="64" style="text-transform:uppercase" placeholder="BIENVENUE10"><div class="help">Lettres, chiffres, tirets. Insensible à la casse pour le client.</div></div>
+    <div class="field"><label for="kind">Type de remise</label>
+      <select id="kind" name="kind">
+        <option value="percent" {% if coupon and coupon.kind == "percent" %}selected{% endif %}>Pourcentage (%)</option>
+        <option value="fixed" {% if coupon and coupon.kind == "fixed" %}selected{% endif %}>Montant fixe ({{ currency }}) par produit</option>
+      </select></div>
+    <div class="field"><label for="value">Valeur</label><input id="value" name="value" value="{{ coupon.value | default(value='') }}" required inputmode="decimal"></div>
+    <div class="field"><label for="max_uses">Utilisations maximales</label><input id="max_uses" name="max_uses" type="number" min="1" value="{{ coupon.max_uses | default(value='') }}"><div class="help">Vide = illimité.{% if coupon %} Déjà utilisé {{ coupon.uses }} fois.{% endif %}</div></div>
+    <div class="field"><label for="expires_at">Expire le</label><input id="expires_at" name="expires_at" type="datetime-local" value="{{ expires | default(value='') }}"><div class="help">Vide = sans expiration.</div></div>
+    <div class="field"><label>Options</label>
+      <label class="check"><input type="checkbox" name="recurring" value="1" {% if coupon and coupon.recurring %}checked{% endif %}> Remise récurrente (appliquée aussi aux renouvellements)</label>
+      <label class="check"><input type="checkbox" name="active" value="1" {% if not coupon or coupon.active %}checked{% endif %}> Actif</label>
+    </div>
+    <div class="field full"><label for="products">Produits concernés</label>
+      <select id="products" name="product_ids" multiple size="8">
+        {% for p in products %}<option value="{{ p.id }}" {% if p.selected %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+      </select>
+      <div class="help">Aucune sélection = tous les produits. Ctrl/Cmd + clic pour une sélection multiple.</div></div>
+  </div>
+  <div class="card-footer"><a class="btn btn-ghost" href="/admin/coupons">Annuler</a><button class="btn btn-primary">Enregistrer</button></div>
+</form>
+{% endblock content %}

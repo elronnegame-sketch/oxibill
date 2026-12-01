@@ -1,0 +1,35 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Journal{% endblock title %}
+{% block page_title %}Journal{% endblock page_title %}
+{% block content %}
+<div class="page-header"><div><h1>Journal d'activité</h1><p>Connexions, actions des clients et des administrateurs, évènements système.</p></div></div>
+<form class="card mb-2" method="get" action="/admin/logs">
+  <div class="row">
+    <input name="user" value="{{ f.user }}" placeholder="Utilisateur : #id, e-mail ou « système »" style="flex:1;min-width:200px">
+    <input name="action" value="{{ f.action }}" placeholder="Action (préfixe, ex : admin.)" list="actions" style="flex:1;min-width:200px">
+    <datalist id="actions">{% for a in actions %}<option value="{{ a.action }}">{% endfor %}</datalist>
+    <input name="ip" value="{{ f.ip }}" placeholder="Adresse IP" style="width:170px">
+    <button class="btn">Filtrer</button>
+    {% if f.user or f.action or f.ip %}<a class="btn btn-ghost" href="/admin/logs">Réinitialiser</a>{% endif %}
+  </div>
+</form>
+<div class="card card-flush">
+  {% if logs | length == 0 %}<div class="empty">Aucune entrée.</div>{% else %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Date</th><th>Utilisateur</th><th>Action</th><th>Détails</th><th>IP</th></tr></thead>
+    <tbody>
+    {% for l in logs %}
+      <tr>
+        <td class="nowrap">{{ l.created_at | date_fr(time=true) }}</td>
+        <td>{% if l.user_id %}<a href="/admin/users/{{ l.user_id }}">{{ l.email | default(value="#" ~ l.user_id) }}</a>{% else %}<span class="muted">système</span>{% endif %}</td>
+        <td><a class="mono small" href="/admin/logs?action={{ l.action | urlencode }}">{{ l.action }}</a></td>
+        <td class="mono small" style="max-width:520px;word-break:break-all">{% if l.details | length > 0 %}{% for k, v in l.details %}<span class="muted">{{ k }}</span>={% if v is string %}{{ v | truncate(length=120) }}{% else %}{{ v | json_encode() | truncate(length=120) }}{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}{% endif %}</td>
+        <td class="mono small">{% if l.ip %}<a href="/admin/logs?ip={{ l.ip | urlencode }}">{{ l.ip }}</a>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</div>
+{% include "admin/partials/pagination.html" %}
+{% endblock content %}

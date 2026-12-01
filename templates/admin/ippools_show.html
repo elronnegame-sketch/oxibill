@@ -1,0 +1,206 @@
+{% extends "layouts/admin.html" %}
+{% block title %}{{ pool.name }} · Pools d'IP{% endblock title %}
+{% block page_title %}Pools d'IP{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>{{ pool.name }} <span class="badge badge-info">IPv{{ pool.family }}</span></h1>
+    <p><a href="/admin/ip-pools">← Tous les pools</a> · <span class="mono">{{ pool.cidr }}</span></p>
+  </div>
+  <div class="row">
+    <a class="btn" href="/admin/ip-pools/{{ pool.id }}/export.csv">Exporter CSV</a>
+    <a class="btn" href="/admin/ip-pools/{{ pool.id }}/edit">Modifier</a>
+    <form method="post" action="/admin/ip-pools/{{ pool.id }}/delete" class="inline">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button class="btn btn-danger" {% if stats.assigned > 0 %}disabled title="Des adresses sont attribuées"{% endif %} data-confirm="Supprimer définitivement ce pool et toutes ses adresses ?">Supprimer</button>
+    </form>
+  </div>
+</div>
+
+<div class="grid grid-4 mb-2">
+  <div class="card stat"><span class="stat-label">Total</span><span class="stat-value">{{ stats.total }}</span>
+    <span class="stat-sub">{% if pool.family == 4 %}capacité du réseau : {{ capacity }}{% else %}bloc IPv6{% endif %}</span></div>
+  <div class="card stat"><span class="stat-label">Libres</span><span class="stat-value text-success">{{ stats.free }}</span></div>
+  <div class="card stat"><span class="stat-label">Attribuées</span><span class="stat-value">{{ stats.assigned }}</span></div>
+  <div class="card stat"><span class="stat-label">Réservées</span><span class="stat-value text-warning">{{ stats.reserved }}</span></div>
+</div>
+
+<div class="grid grid-2 mb-2">
+  <div class="card">
+    <div class="card-header"><h3>Configuration</h3></div>
+    <dl class="kv">
+      <dt>Réseau</dt><dd class="mono">{{ pool.cidr }}</dd>
+      <dt>Passerelle</dt><dd class="mono">{% if pool.gateway %}{{ pool.gateway }}{% else %}<span class="muted">—</span>{% endif %}</dd>
+      <dt>DNS</dt><dd class="mono">{{ pool.dns }}</dd>
+      <dt>VLAN</dt><dd>{% if pool.vlan %}{{ pool.vlan }}{% else %}<span class="muted">aucun</span>{% endif %}</dd>
+      <dt>Bridge</dt><dd class="mono">{{ pool.bridge }}</dd>
+      <dt>Préfixe MAC</dt><dd class="mono">{% if pool.mac_prefix %}{{ pool.mac_prefix }}{% else %}<span class="muted">—</span>{% endif %}</dd>
+      <dt>Serveur</dt><dd>{% if server %}<a href="/admin/servers/{{ server.id }}">{{ server.name }}</a> <span class="muted small">({{ server.kind }})</span>{% else %}<span class="muted">aucun (partagé)</span>{% endif %}</dd>
+      <dt>Produits</dt><dd>{% for pr in products %}<a href="/admin/products/{{ pr.id }}/edit">{{ pr.name }}</a>{% if not loop.last %}, {% endif %}{% else %}<span class="muted">aucun</span>{% endfor %}</dd>
+      {% if pool.notes %}<dt>Notes</dt><dd style="white-space:pre-wrap">{{ pool.notes }}</dd>{% endif %}
+    </dl>
+  </div>
+  <div class="card">
+    <div class="card-header"><h3>Ajouter des adresses</h3></div>
+    <form method="post" action="/admin/ip-pools/{{ pool.id }}/populate" class="row mb-2">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      {% if pool.family == 6 %}
+      <input type="number" name="v6_max" min="1" max="65536" value="{{ v6_default }}" style="width:120px" aria-label="Nombre d'adresses IPv6">
+      {% endif %}
+      <button class="btn btn-primary">Remplir depuis le CIDR</button>
+      <span class="small muted">Les adresses existantes sont conservées.</span>
+    </form>
+    <form method="post" action="/admin/ip-pools/{{ pool.id }}/range">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="form-grid">
+        <div class="field"><label for="start">Début de plage</label><input id="start" name="start" class="mono" required placeholder="{% if pool.family == 6 %}2001:db8::100{% else %}203.0.113.10{% endif %}"></div>
+        <div class="field"><label for="end">Fin de plage</label><input id="end" name="end" class="mono" placeholder="vide = une seule adresse"></div>
+      </div>
+      <div class="row-between">
+        <button class="btn">Ajouter la plage</button>
+        <button class="btn btn-ghost btn-sm" form="purge-form" data-confirm="Supprimer toutes les adresses LIBRES de ce pool ? Les adresses attribuées et réservées sont conservées.">Purger les adresses libres</button>
+      </div>
+    </form>
+    <form id="purge-form" method="post" action="/admin/ip-pools/{{ pool.id }}/purge"><input type="hidden" name="_csrf" value="{{ csrf }}"></form>
+  </div>
+</div>
+
+<div class="card card-flush">
+  <div class="card-header">
+    <h3>Adresses</h3>
+    <form method="get" class="row">
+      <select name="status" onchange="this.form.submit()" aria-label="Statut">
+        <option value="">Tous les statuts</option>
+        <option value="free" {% if status == "free" %}selected{% endif %}>Libres</option>
+        <option value="assigned" {% if status == "assigned" %}selected{% endif %}>Attribuées</option>
+        <option value="reserved" {% if status == "reserved" %}selected{% endif %}>Réservées</option>
+      </select>
+      <input type="search" name="q" value="{{ q }}" placeholder="IP, rDNS, MAC, note, client, n° service" style="width:260px">
+      <button class="btn btn-sm">Filtrer</button>
+      {% if q or status %}<a class="btn btn-ghost btn-sm" href="/admin/ip-pools/{{ pool.id }}">Réinitialiser</a>{% endif %}
+    </form>
+  </div>
+  {% if addresses %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Adresse</th><th>Statut</th><th>Service</th><th>MAC</th><th>rDNS</th><th>Note</th><th class="actions">Actions</th></tr></thead>
+      <tbody>
+      {% for a in addresses %}
+        <tr>
+          <td class="mono nowrap"><span class="copy" data-copy="{{ a.address }}">{{ a.address }}</span>{% if a.is_primary %} <span class="badge badge-info" title="Adresse primaire du service">primaire</span>{% endif %}</td>
+          <td><span class="badge badge-{{ a.status | status_class }}">{{ a.status | status_label }}</span></td>
+          <td>
+            {% if a.service_id %}
+              <a href="/admin/services/{{ a.service_id }}">#{{ a.service_id }}{% if a.service_label %} {{ a.service_label }}{% endif %}</a>
+              {% if a.service_status %}<span class="badge badge-{{ a.service_status | status_class }}">{{ a.service_status | status_label }}</span>{% endif %}
+              {% if a.user_email %}<div class="small muted"><a href="/admin/users/{{ a.user_id }}">{{ a.user_email }}</a></div>{% endif %}
+            {% else %}<span class="muted">—</span>{% endif %}
+          </td>
+          <td class="mono small">{{ a.mac }}</td>
+          <td class="small">{{ a.rdns }}</td>
+          <td class="small muted">{{ a.note }}</td>
+          <td class="actions">
+            {% if a.status == "free" %}
+              <form method="post" action="/admin/ip-pools/{{ pool.id }}/addresses/{{ a.id }}" class="inline">
+                <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ret" value="{{ ret }}">
+                <button class="btn btn-ghost btn-sm" name="action" value="reserve">Réserver</button>
+              </form>
+            {% elif a.status == "reserved" %}
+              <form method="post" action="/admin/ip-pools/{{ pool.id }}/addresses/{{ a.id }}" class="inline">
+                <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ret" value="{{ ret }}">
+                <button class="btn btn-ghost btn-sm" name="action" value="unreserve">Libérer</button>
+              </form>
+            {% else %}
+              {% if not a.is_primary %}
+              <form method="post" action="/admin/ip-pools/{{ pool.id }}/addresses/{{ a.id }}" class="inline">
+                <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ret" value="{{ ret }}">
+                <button class="btn btn-ghost btn-sm" name="action" value="primary" title="Définir comme adresse primaire du service">Primaire</button>
+              </form>
+              {% endif %}
+              <form method="post" action="/admin/ip-pools/{{ pool.id }}/addresses/{{ a.id }}" class="inline">
+                <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ret" value="{{ ret }}">
+                <button class="btn btn-ghost btn-sm" name="action" value="release" data-confirm="Libérer {{ a.address }} ? Elle sera retirée du service #{{ a.service_id }} dans Oxibill (pas sur l'hyperviseur).">Libérer</button>
+              </form>
+            {% endif %}
+            {% if a.status != "assigned" %}
+              <button type="button" class="btn btn-ghost btn-sm" data-assign="{{ a.id }}" data-addr="{{ a.address }}">Attribuer</button>
+            {% endif %}
+            <button type="button" class="btn btn-ghost btn-sm" data-edit="{{ a.id }}" data-addr="{{ a.address }}" data-rdns="{{ a.rdns }}" data-mac="{{ a.mac }}" data-note="{{ a.note }}">Éditer</button>
+            {% if a.status != "assigned" %}
+              <form method="post" action="/admin/ip-pools/{{ pool.id }}/addresses/{{ a.id }}" class="inline">
+                <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ret" value="{{ ret }}">
+                <button class="btn btn-ghost btn-sm text-danger" name="action" value="delete" data-confirm="Supprimer {{ a.address }} du pool ?" title="Supprimer du pool">✕</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">
+    {% if q or status %}Aucune adresse ne correspond aux filtres.{% else %}Ce pool ne contient encore aucune adresse : utilisez « Remplir depuis le CIDR » ou ajoutez une plage.{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% include "admin/partials/pagination.html" %}
+
+<dialog id="dlg-edit">
+  <form method="post" id="form-edit">
+    <h3>Modifier <span class="mono" data-slot="addr"></span></h3>
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ret" value="{{ ret }}">
+    <input type="hidden" name="action" value="update">
+    <div class="field"><label for="e-rdns">Reverse DNS (PTR)</label><input id="e-rdns" name="rdns" placeholder="srv1.example.com"></div>
+    <div class="field"><label for="e-mac">Adresse MAC</label><input id="e-mac" name="mac" class="mono" placeholder="52:54:00:12:34:56"></div>
+    <div class="field"><label for="e-note">Note</label><input id="e-note" name="note" maxlength="500"></div>
+    <p class="small muted">Le reverse DNS est enregistré dans Oxibill ; il n'est pas poussé automatiquement chez le fournisseur.</p>
+    <div class="row-between"><button type="button" class="btn btn-ghost" data-close>Annuler</button><button class="btn btn-primary">Enregistrer</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-assign">
+  <form method="post" id="form-assign">
+    <h3>Attribuer <span class="mono" data-slot="addr"></span></h3>
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ret" value="{{ ret }}">
+    <input type="hidden" name="action" value="assign">
+    <div class="field"><label for="a-sid">N° du service</label><input id="a-sid" name="service_id" type="number" min="1" required placeholder="123">
+      <div class="help">L'adresse devient primaire si le service n'en a pas encore. La configuration réseau de la machine n'est pas modifiée.</div></div>
+    <div class="row-between"><button type="button" class="btn btn-ghost" data-close>Annuler</button><button class="btn btn-primary">Attribuer</button></div>
+  </form>
+</dialog>
+{% endblock content %}
+{% block scripts %}
+<script>
+(function () {
+  var base = '/admin/ip-pools/{{ pool.id }}/addresses/';
+  function open(dlgId, formId, btn) {
+    var d = document.getElementById(dlgId), f = document.getElementById(formId);
+    f.action = base + btn.dataset.id;
+    d.querySelectorAll('[data-slot=addr]').forEach(function (s) { s.textContent = btn.dataset.addr; });
+    return d;
+  }
+  document.querySelectorAll('[data-edit]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      b.dataset.id = b.dataset.edit;
+      var d = open('dlg-edit', 'form-edit', b);
+      document.getElementById('e-rdns').value = b.dataset.rdns || '';
+      document.getElementById('e-mac').value = b.dataset.mac || '';
+      document.getElementById('e-note').value = b.dataset.note || '';
+      d.showModal();
+    });
+  });
+  document.querySelectorAll('[data-assign]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      b.dataset.id = b.dataset.assign;
+      var d = open('dlg-assign', 'form-assign', b);
+      document.getElementById('a-sid').value = '';
+      d.showModal();
+    });
+  });
+  document.querySelectorAll('dialog [data-close]').forEach(function (b) {
+    b.addEventListener('click', function () { b.closest('dialog').close(); });
+  });
+})();
+</script>
+{% endblock scripts %}

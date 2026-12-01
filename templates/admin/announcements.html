@@ -1,0 +1,34 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Annonces{% endblock title %}
+{% block page_title %}Annonces{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Annonces</h1><p>Actualités affichées sur le site public et le tableau de bord client.</p></div>
+  <a class="btn btn-primary" href="/admin/announcements/new">Nouvelle annonce</a>
+</div>
+<div class="card">
+  {% if announcements | length > 0 %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Titre</th><th>Statut</th><th>Créée le</th><th></th></tr></thead>
+    <tbody>
+    {% for a in announcements %}
+      <tr>
+        <td><a href="/admin/announcements/{{ a.id }}"><strong>{{ a.title }}</strong></a></td>
+        <td>{% if a.published %}<span class="badge badge-success">Publiée</span>{% else %}<span class="badge badge-muted">Brouillon</span>{% endif %}</td>
+        <td class="nowrap">{{ a.created_at | date_fr(time=true) }}</td>
+        <td class="actions">
+          <a class="btn btn-sm" href="/admin/announcements/{{ a.id }}">Modifier</a>
+          <form method="post" action="/admin/announcements/{{ a.id }}/delete" class="inline">
+            <input type="hidden" name="_csrf" value="{{ csrf }}">
+            <button class="btn btn-sm btn-danger" data-confirm="Supprimer l'annonce « {{ a.title }} » ?">Supprimer</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <div class="empty">Aucune annonce pour le moment.</div>
+  {% endif %}
+</div>
+{% endblock content %}

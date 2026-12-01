@@ -1,0 +1,120 @@
+{% extends "layouts/client.html" %}
+{% block title %}Tableau de bord{% endblock title %}
+{% block page_title %}Tableau de bord{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Bonjour{% if user.first_name %} {{ user.first_name }}{% endif %} 👋</h1>
+    <p>Voici un aperçu de votre compte.</p>
+  </div>
+  <div class="row">
+    <a class="btn" href="/client/tickets/new">Ouvrir un ticket</a>
+    <a class="btn btn-primary" href="/store">Commander</a>
+  </div>
+</div>
+
+{% if not email_verified %}
+<div class="alert alert-warning row-between">
+  <span>Votre adresse e-mail <strong>{{ user.email }}</strong> n'est pas encore vérifiée. Consultez votre boîte de réception.</span>
+  <form method="post" action="/client/verify/resend" class="inline">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <button class="btn btn-sm">Renvoyer le lien</button>
+  </form>
+</div>
+{% endif %}
+
+<div class="grid grid-4 mb-2">
+  <a class="card stat" href="/client/services" style="text-decoration:none;color:inherit">
+    <span class="stat-label">Services actifs</span>
+    <span class="stat-value">{{ stats.active_services }}</span>
+  </a>
+  <a class="card stat" href="/client/invoices" style="text-decoration:none;color:inherit">
+    <span class="stat-label">Factures impayées</span>
+    <span class="stat-value {% if stats.unpaid_count > 0 %}text-warning{% endif %}">{{ stats.unpaid_count }}</span>
+    <span class="stat-sub">{{ stats.unpaid_total | money(symbol=currency) }} à régler</span>
+  </a>
+  <a class="card stat" href="/client/tickets" style="text-decoration:none;color:inherit">
+    <span class="stat-label">Tickets ouverts</span>
+    <span class="stat-value">{{ stats.open_tickets }}</span>
+  </a>
+  <a class="card stat" href="/client/credit" style="text-decoration:none;color:inherit">
+    <span class="stat-label">Crédit disponible</span>
+    <span class="stat-value">{{ stats.credit | money(symbol=currency) }}</span>
+  </a>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <div class="card-header"><h2>Mes services</h2><a class="btn btn-ghost btn-sm" href="/client/services">Tout voir</a></div>
+    {% if services | length > 0 %}
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Service</th><th>Statut</th><th class="right">Échéance</th></tr></thead>
+      <tbody>
+      {% for s in services %}
+        <tr>
+          <td><a href="/client/services/{{ s.id }}"><strong>{{ s.label | default(value=s.product_name) }}</strong></a>
+            <div class="small muted">{{ s.product_name }}{% if s.hostname %} · {{ s.hostname }}{% endif %}</div></td>
+          <td><span class="badge badge-{{ s.status | status_class }}">{{ s.status | status_label }}</span></td>
+          <td class="right nowrap">{% if s.next_due %}{{ s.next_due | date_fr }}{% else %}—{% endif %}
+            <div class="small muted">{{ s.price | money(symbol=currency) }} · {{ s.billing_cycle | cycle_label }}</div></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}
+    <div class="empty">Aucun service pour le moment.<div class="mt-2"><a class="btn btn-primary btn-sm" href="/store">Découvrir nos offres</a></div></div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h2>Dernières factures</h2><a class="btn btn-ghost btn-sm" href="/client/invoices">Tout voir</a></div>
+    {% if invoices | length > 0 %}
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>N°</th><th>Échéance</th><th>Statut</th><th class="right">Montant</th></tr></thead>
+      <tbody>
+      {% for i in invoices %}
+        <tr>
+          <td><a href="/client/invoices/{{ i.id }}">{{ i.number }}</a></td>
+          <td class="nowrap">{{ i.due_date | date_fr }}</td>
+          <td><span class="badge badge-{{ i.status | status_class }}">{{ i.status | status_label }}</span></td>
+          <td class="right nowrap">{{ i.total | money(symbol=currency) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}
+    <div class="empty">Aucune facture.</div>
+    {% endif %}
+  </div>
+
+  {% if tickets | length > 0 %}
+  <div class="card">
+    <div class="card-header"><h2>Tickets en cours</h2><a class="btn btn-ghost btn-sm" href="/client/tickets">Tout voir</a></div>
+    <div class="table-wrap"><table class="table">
+      <tbody>
+      {% for t in tickets %}
+        <tr>
+          <td><a href="/client/tickets/{{ t.id }}">#{{ t.id }} — {{ t.subject }}</a><div class="small muted">Mis à jour le {{ t.updated_at | date_fr(time=true) }}</div></td>
+          <td class="right"><span class="badge badge-{{ t.status | status_class }}">{{ t.status | status_label }}</span></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+  {% endif %}
+
+  {% if show_announcements and announcements | length > 0 %}
+  <div class="card">
+    <div class="card-header"><h2>Annonces</h2><a class="btn btn-ghost btn-sm" href="/announcements">Tout voir</a></div>
+    <div class="stack">
+    {% for a in announcements %}
+      <div>
+        <div class="row-between"><strong>{{ a.title }}</strong><span class="small muted">{{ a.created_at | date_fr }}</span></div>
+        <div class="muted small">{{ a.body | striptags | truncate(length=220) }}</div>
+      </div>
+    {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock content %}

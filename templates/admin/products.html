@@ -1,0 +1,44 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Produits{% endblock title %}
+{% block page_title %}Catalogue{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Produits</h1><p>Offres proposées à la commande.</p></div>
+  <div class="row">
+    <form method="get" action="/admin/products">
+      <select name="category" onchange="this.form.submit()" style="width:auto">
+        <option value="">Toutes les catégories</option>
+        {% for c in categories %}<option value="{{ c.id }}" {% if category == c.id | as_str %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+        <option value="none" {% if category == "none" %}selected{% endif %}>Sans catégorie</option>
+      </select>
+      <noscript><button class="btn">Filtrer</button></noscript>
+    </form>
+    <a class="btn" href="/admin/categories">Catégories</a>
+    <a class="btn btn-primary" href="/admin/products/new{% if category and category != 'none' %}?category={{ category }}{% endif %}">+ Nouveau produit</a>
+  </div>
+</div>
+<div class="card card-flush">
+  {% if products | length == 0 %}<div class="empty">Aucun produit. <a href="/admin/products/new">Créer le premier</a>.</div>{% else %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Produit</th><th>Catégorie</th><th>Prix</th><th>Module</th><th>Services</th><th>Stock</th><th>Visibilité</th><th></th></tr></thead>
+    <tbody>
+    {% for p in products %}
+      <tr>
+        <td><a href="/admin/products/{{ p.id }}"><strong>{{ p.name }}</strong></a><div class="muted small mono">{{ p.slug }}</div></td>
+        <td>{% if p.category %}{{ p.category }}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="nowrap">{% if p.price_cycle %}{{ p.price | money(symbol=currency) }} <span class="muted small">{{ p.price_cycle | cycle_label }}</span>{% if p.cycles > 1 %}<div class="muted small">+ {{ p.cycles - 1 }} autre(s) cycle(s)</div>{% endif %}{% else %}<span class="text-warning small">Aucun prix</span>{% endif %}</td>
+        <td>{% if p.module == "none" %}<span class="muted">Aucun</span>{% else %}{% for k in kinds %}{% if k.0 == p.module %}{{ k.1 }}{% endif %}{% endfor %}{% if p.server %}<div class="muted small">{{ p.server }}</div>{% endif %}{% endif %}</td>
+        <td>{{ p.services }}</td>
+        <td>{% if p.stock is number %}{% if p.stock == 0 %}<span class="badge badge-danger">Épuisé</span>{% else %}{{ p.stock }}{% endif %}{% else %}<span class="muted">∞</span>{% endif %}</td>
+        <td>{% if p.visible %}<span class="badge badge-success">Visible</span>{% else %}<span class="badge">Masqué</span>{% endif %}</td>
+        <td class="actions">
+          <a class="btn btn-sm" href="/admin/products/{{ p.id }}">Modifier</a>
+          <form method="post" action="/admin/products/{{ p.id }}/duplicate" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-sm btn-ghost">Dupliquer</button></form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</div>
+{% endblock content %}

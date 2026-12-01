@@ -1,0 +1,38 @@
+{% extends "layouts/client.html" %}
+{% block title %}Support{% endblock title %}
+{% block page_title %}Support{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Mes tickets</h1><p>Une question, un problème ? Notre équipe vous répond.</p></div>
+  <a class="btn btn-primary" href="/client/tickets/new">Ouvrir un ticket</a>
+</div>
+<div class="tabs">
+  <a href="/client/tickets" class="{% if filter == 'active' %}active{% endif %}">En cours ({{ counts.active }})</a>
+  {% for s in statuses %}
+  <a href="/client/tickets?status={{ s.key }}" class="{% if filter == s.key %}active{% endif %}">{{ s.label }} ({{ counts[s.key] | default(value=0) }})</a>
+  {% endfor %}
+  <a href="/client/tickets?status=all" class="{% if filter == 'all' %}active{% endif %}">Tous ({{ counts.all }})</a>
+</div>
+<div class="card">
+  {% if tickets | length > 0 %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>#</th><th>Sujet</th><th>Département</th><th>Priorité</th><th>Statut</th><th class="right">Mis à jour</th></tr></thead>
+    <tbody>
+    {% for t in tickets %}
+      <tr>
+        <td class="muted">#{{ t.id }}</td>
+        <td><a href="/client/tickets/{{ t.id }}"><strong>{{ t.subject }}</strong></a>
+          {% if t.service_label or t.service_hostname %}<div class="small muted">{{ t.service_label | default(value=t.service_hostname) }}</div>{% endif %}</td>
+        <td>{{ department_labels[t.department] | default(value=t.department) }}</td>
+        <td>{% if t.priority == 'urgent' or t.priority == 'high' %}<span class="text-danger">{{ priority_labels[t.priority] }}</span>{% else %}{{ priority_labels[t.priority] | default(value=t.priority) }}{% endif %}</td>
+        <td><span class="badge badge-{{ t.status | status_class }}">{{ t.status | status_label }}</span></td>
+        <td class="right nowrap">{{ t.updated_at | date_fr(time=true) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <div class="empty">Aucun ticket dans cette catégorie.</div>
+  {% endif %}
+</div>
+{% endblock content %}

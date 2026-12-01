@@ -1,0 +1,211 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Thème{% endblock title %}
+{% block page_title %}Thème & apparence{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Thème</h1><p>Personnalisez l'apparence du site public et de l'espace client. L'aperçu est mis à jour en direct, sans enregistrer.</p></div>
+  <div class="row">
+    <a class="btn" href="/admin/theme/templates">Éditeur de templates</a>
+    <button class="btn btn-primary" form="theme-form" type="submit">Enregistrer</button>
+  </div>
+</div>
+
+<div class="theme-editor">
+  <div class="theme-editor-main">
+    <div class="tabs" data-tabs>
+      <button data-tab="colors">Couleurs</button>
+      <button data-tab="layout">Typographie & disposition</button>
+      <button data-tab="texts">Accueil & pied de page</button>
+      <button data-tab="images">Images</button>
+      <button data-tab="code">Code personnalisé</button>
+      <button data-tab="themes">Thèmes installés</button>
+      <button data-tab="io">Import / export</button>
+    </div>
+
+    <form id="theme-form" method="post" action="/admin/theme" autocomplete="off">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+
+      <div class="tab-panel" id="tab-colors">
+        <div class="card mb-2">
+          <div class="card-header"><h3>Préréglages</h3><span class="small muted">Cliquez pour appliquer (pensez à enregistrer)</span></div>
+          <div class="preset-grid">
+            {% for key, p in presets %}
+            <button type="button" class="preset" data-preset="{{ key }}" title="{{ p.label }}">
+              <span class="preset-swatch" style="background:{{ p.values.bg }}"><i style="background:{{ p.values.primary }}"></i><i style="background:{{ p.values.accent }}"></i><i style="background:{{ p.values.surface }}"></i></span>
+              <span>{{ p.label }}</span>
+            </button>
+            {% endfor %}
+          </div>
+        </div>
+        {% for g in color_groups %}
+        <div class="card mb-2">
+          <div class="card-header"><h3>{{ g.title }}</h3>{% if g.help %}<span class="small muted">{{ g.help }}</span>{% endif %}</div>
+          <div class="color-grid">
+            {% for f in g.fields %}
+            <div class="field">
+              <label for="c-{{ f.key }}">{{ f.label }}</label>
+              <div class="color-field">
+                <input type="color" data-color-for="{{ f.key }}" value="{{ f.value }}" aria-label="{{ f.label }} (sélecteur)">
+                <input type="text" id="c-{{ f.key }}" name="{{ f.key }}" value="{{ f.value }}" data-theme-key="{{ f.key }}" maxlength="64" spellcheck="false">
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="tab-panel" id="tab-layout">
+        <div class="card mb-2">
+          <div class="card-header"><h3>Typographie</h3></div>
+          <div class="form-grid">
+            <div class="field"><label for="font">Police</label><input id="font" name="font" value="{{ t.font }}" data-theme-key="font" maxlength="60"><div class="help">Nom exact de la famille, ex. Inter, Poppins, IBM Plex Sans.</div></div>
+            <div class="field"><label for="radius">Rayon des angles</label><input id="radius" name="radius" value="{{ t.radius }}" data-theme-key="radius" maxlength="12"><div class="help">ex. 12px, 0.5rem, 0</div></div>
+            <div class="field full"><label for="font_url">URL Google Fonts</label><input id="font_url" name="font_url" type="url" value="{{ t.font_url }}" data-theme-key="font_url" placeholder="https://fonts.googleapis.com/css2?family=…"><div class="help">Feuille de style chargée dans &lt;head&gt;. Laisser vide pour une police système.</div></div>
+          </div>
+          <div class="row font-presets">
+            <span class="small muted">Suggestions :</span>
+            {% for f in ["Inter", "Poppins", "Manrope", "DM Sans", "Space Grotesk", "IBM Plex Sans", "Nunito"] %}
+            <button type="button" class="btn btn-sm btn-ghost" data-font="{{ f }}">{{ f }}</button>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="card mb-2">
+          <div class="card-header"><h3>Disposition</h3></div>
+          <div class="form-grid">
+            <div class="field"><label for="mode">Mode par défaut</label>
+              <select id="mode" name="mode" data-theme-key="mode">
+                <option value="dark" {% if t.mode == "dark" %}selected{% endif %}>Sombre</option>
+                <option value="light" {% if t.mode == "light" %}selected{% endif %}>Clair</option>
+                <option value="auto" {% if t.mode == "auto" %}selected{% endif %}>Automatique (selon le système)</option>
+              </select></div>
+            <div class="field"><label for="layout">Espace client / admin</label>
+              <select id="layout" name="layout" data-theme-key="layout">
+                <option value="sidebar" {% if t.layout == "sidebar" %}selected{% endif %}>Barre latérale</option>
+                <option value="topnav" {% if t.layout == "topnav" %}selected{% endif %}>Navigation en haut</option>
+                <option value="compact" {% if t.layout == "compact" %}selected{% endif %}>Barre latérale compacte (icônes)</option>
+              </select></div>
+            <div class="field"><label for="navbar_style">Barre de navigation du site</label>
+              <select id="navbar_style" name="navbar_style" data-theme-key="navbar_style">
+                <option value="glass" {% if t.navbar_style == "glass" %}selected{% endif %}>Verre dépoli</option>
+                <option value="solid" {% if t.navbar_style == "solid" %}selected{% endif %}>Pleine</option>
+                <option value="transparent" {% if t.navbar_style == "transparent" %}selected{% endif %}>Transparente</option>
+              </select></div>
+            <div class="field"><label>&nbsp;</label>
+              <label class="check"><input type="checkbox" name="allow_toggle" value="1" data-theme-key="allow_toggle" {% if t.allow_toggle %}checked{% endif %}> Autoriser les visiteurs à basculer clair / sombre</label></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="tab-texts">
+        <div class="card mb-2">
+          <div class="card-header"><h3>Page d'accueil</h3></div>
+          <div class="field"><label for="hero_title">Titre principal</label><input id="hero_title" name="hero_title" value="{{ t.hero_title }}" data-theme-key="hero_title" maxlength="200"></div>
+          <div class="field"><label for="hero_subtitle">Sous-titre</label><textarea id="hero_subtitle" name="hero_subtitle" data-theme-key="hero_subtitle" maxlength="500" rows="3" style="min-height:80px">{{ t.hero_subtitle }}</textarea></div>
+          <label class="check"><input type="checkbox" name="show_announcements" value="1" {% if t.show_announcements %}checked{% endif %}> Afficher les dernières annonces sur l'accueil</label>
+        </div>
+        <div class="card mb-2">
+          <div class="card-header"><h3>Pied de page</h3></div>
+          <div class="field"><label for="footer_text">Texte du pied de page</label><input id="footer_text" name="footer_text" value="{{ t.footer_text }}" data-theme-key="footer_text" maxlength="300"><div class="help">Laisser vide pour « © {{ year }} {{ site.site_name }} ».</div></div>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="tab-code">
+        <div class="alert alert-warning">Ce code est injecté tel quel sur toutes les pages (site, espace client et administration). Une erreur peut casser l'affichage.</div>
+        <div class="card mb-2">
+          <div class="field"><label for="custom_css">CSS personnalisé</label><textarea id="custom_css" name="custom_css" class="code code-sm" data-theme-key="custom_css" spellcheck="false">{{ t.custom_css }}</textarea><div class="help">Ajouté à la fin de /theme.css. Aperçu en direct.</div></div>
+          <div class="field"><label for="custom_head">HTML dans &lt;head&gt;</label><textarea id="custom_head" name="custom_head" class="code code-sm" spellcheck="false">{{ t.custom_head }}</textarea><div class="help">Balises meta, analytics, polices…</div></div>
+          <div class="field mb-0"><label for="custom_js">JavaScript personnalisé</label><textarea id="custom_js" name="custom_js" class="code code-sm" spellcheck="false">{{ t.custom_js }}</textarea><div class="help">Exécuté en fin de page (sans balise &lt;script&gt;).</div></div>
+        </div>
+      </div>
+    </form>
+
+    <div class="tab-panel" id="tab-images">
+      {% for img in image_fields %}
+      {% set key = img.key %}
+      <div class="card mb-2">
+        <div class="card-header"><h3>{{ img.label }}</h3></div>
+        <div class="upload-row">
+          <div class="upload-preview">{% if t[key] %}<img src="{{ t[key] }}" alt="{{ img.label }}">{% else %}<span class="muted small">Aucune image</span>{% endif %}</div>
+          <div class="upload-body">
+            <p class="small muted">{{ img.help }}</p>
+            <form method="post" action="/admin/theme/upload?_csrf={{ csrf }}" enctype="multipart/form-data" class="row">
+              <input type="hidden" name="target" value="{{ key }}">
+              <input type="file" name="file" accept=".png,.jpg,.jpeg,.webp,.svg,.ico,image/*" required>
+              <button class="btn btn-sm btn-primary">Envoyer</button>
+            </form>
+            <div class="field mt-1 mb-0"><label for="u-{{ key }}" class="small">ou URL</label>
+              <input id="u-{{ key }}" form="theme-form" name="{{ key }}" value="{{ t[key] }}" data-theme-key="{{ key }}" placeholder="https://… ou /uploads/…">
+              <div class="help">Videz le champ puis enregistrez pour retirer l'image. PNG, JPG, WEBP, SVG ou ICO, 2 Mo max.</div></div>
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="tab-panel" id="tab-themes">
+      <div class="grid grid-2">
+        {% for th in themes %}
+        <div class="card theme-card{% if th.name == active_theme %} is-active{% endif %}">
+          <div class="row-between"><h3 class="mb-0">{{ th.label }}</h3>{% if th.name == active_theme %}<span class="badge badge-success">Actif</span>{% endif %}</div>
+          <p class="small muted">{{ th.description | default(value="Aucune description.") }}</p>
+          <div class="small muted">Dossier : <code>themes/{{ th.name }}</code> · {{ th.templates }} template(s){% if th.author %} · par {{ th.author }}{% endif %}</div>
+          {% if th.name != active_theme %}
+          <form method="post" action="/admin/theme/active" class="mt-2">
+            <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ th.name }}">
+            {% if th.settings | length > 0 %}<label class="check small"><input type="checkbox" name="apply_settings" value="1" checked> Appliquer ses couleurs et réglages recommandés</label>{% endif %}
+            <button class="btn btn-primary btn-sm mt-1">Activer ce thème</button>
+          </form>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      <p class="small muted mt-2">Un thème est un dossier de <code>themes/</code> contenant des templates qui remplacent ceux par défaut. Voir <code>themes/README.md</code>.</p>
+    </div>
+
+    <div class="tab-panel" id="tab-io">
+      <div class="grid grid-2">
+        <div class="card">
+          <div class="card-header"><h3>Exporter</h3></div>
+          <p class="muted">Télécharge tous les réglages du thème (couleurs, textes, code personnalisé) au format JSON.</p>
+          <a class="btn btn-primary" href="/admin/theme/export">Télécharger le JSON</a>
+        </div>
+        <div class="card">
+          <div class="card-header"><h3>Importer</h3></div>
+          <form method="post" action="/admin/theme/import?_csrf={{ csrf }}" enctype="multipart/form-data">
+            <div class="field"><label for="imp-file">Fichier JSON</label><input id="imp-file" type="file" name="file" accept=".json,application/json"></div>
+            <div class="field"><label for="imp-json">ou coller le JSON</label><textarea id="imp-json" name="json" class="code code-sm" placeholder='{"theme": {"primary": "#10b981"}}'></textarea></div>
+            <button class="btn btn-primary" data-confirm="Remplacer les réglages actuels par ceux du fichier ?">Importer</button>
+          </form>
+        </div>
+        <div class="card">
+          <div class="card-header"><h3>Réinitialiser</h3></div>
+          <p class="muted">Restaure toutes les valeurs par défaut (couleurs, textes, images, code personnalisé). Le thème actif et les overrides de templates sont conservés.</p>
+          <form method="post" action="/admin/theme/reset"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-danger" data-confirm="Réinitialiser tout le thème aux valeurs par défaut ?">Réinitialiser</button></form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <aside class="theme-preview card card-flush">
+    <div class="card-header">
+      <div class="seg" role="group" aria-label="Page d'aperçu">
+        <button type="button" class="active" data-preview-src="/">Site</button>
+        <button type="button" data-preview-src="/client">Espace client</button>
+      </div>
+      <div class="seg" role="group" aria-label="Mode d'aperçu">
+        <button type="button" data-preview-mode="dark">Sombre</button>
+        <button type="button" data-preview-mode="light">Clair</button>
+      </div>
+      <div class="seg" role="group" aria-label="Largeur">
+        <button type="button" class="active" data-preview-width="desktop" title="Ordinateur">▭</button>
+        <button type="button" data-preview-width="mobile" title="Mobile">▯</button>
+      </div>
+    </div>
+    <div class="preview-stage"><iframe id="preview" src="/" title="Aperçu du thème" loading="lazy"></iframe></div>
+    <div class="small muted preview-note">Aperçu non enregistré · <button type="button" class="link-btn" id="preview-reload">Recharger</button></div>
+  </aside>
+</div>
+<script type="application/json" id="theme-presets">{{ presets_json | safe }}</script>
+{% endblock content %}
+{% block scripts %}<script src="/static/js/theme-editor.js?v={{ version }}"></script>{% endblock scripts %}

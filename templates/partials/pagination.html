@@ -1,0 +1,10 @@
+{# Pagination. Variables : page, pages, base_url (sans ?page=) #}
+{% if pages > 1 %}
+<nav class="pagination" aria-label="Pagination">
+  {% if page > 1 %}<a href="{{ base_url }}?page={{ page - 1 }}" aria-label="Page précédente">‹</a>{% endif %}
+  {% for i in range(start=1, end=pages + 1) %}
+    {% if i == page %}<span class="current" aria-current="page">{{ i }}</span>{% else %}<a href="{{ base_url }}?page={{ i }}">{{ i }}</a>{% endif %}
+  {% endfor %}
+  {% if page < pages %}<a href="{{ base_url }}?page={{ page + 1 }}" aria-label="Page suivante">›</a>{% endif %}
+</nav>
+{% endif %}

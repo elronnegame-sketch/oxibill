@@ -1,0 +1,31 @@
+{#
+  Champ dynamique généré depuis un `modules::Field` (server_fields / product_fields).
+  Usage : {% import "admin/partials/fields.html" as fields %}
+          {{ fields::field(f=f, name="cfg__proxmox__node", value=values[f.key] | default(value=""), is_set=false) }}
+  - value : valeur courante (chaîne) ; pour les mots de passe, la valeur n'est jamais réaffichée :
+    passer is_set=true pour indiquer qu'un secret est déjà enregistré (champ vide = inchangé).
+#}
+{% macro field(f, name, value="", is_set=false) %}
+<div class="field{% if f.kind == 'textarea' %} full{% endif %}">
+  {% if f.kind == "checkbox" %}
+    <label class="check"><input type="checkbox" name="{{ name }}" value="1" {% if value in ["1", "true", "on", "yes"] %}checked{% endif %}> {{ f.label }}</label>
+  {% else %}
+    <label for="{{ name }}">{{ f.label }}{% if f.required %} <span class="text-danger">*</span>{% endif %}</label>
+    {% if f.kind == "select" %}
+      <select id="{{ name }}" name="{{ name }}">
+        {% if not f.required %}<option value="">—</option>{% endif %}
+        {% for c in f.choices %}<option value="{{ c.0 }}" {% if value == c.0 %}selected{% endif %}>{{ c.1 }}</option>{% endfor %}
+      </select>
+    {% elif f.kind == "textarea" %}
+      <textarea id="{{ name }}" name="{{ name }}" rows="4">{{ value }}</textarea>
+    {% elif f.kind == "password" %}
+      <input id="{{ name }}" type="password" name="{{ name }}" value="" autocomplete="new-password" placeholder="{% if is_set %}•••••••• (inchangé si vide){% endif %}">
+    {% elif f.kind == "number" %}
+      <input id="{{ name }}" type="number" step="any" name="{{ name }}" value="{{ value }}" placeholder="{{ f.default }}">
+    {% else %}
+      <input id="{{ name }}" type="text" name="{{ name }}" value="{{ value }}" placeholder="{{ f.default }}">
+    {% endif %}
+  {% endif %}
+  {% if f.help %}<div class="help">{{ f.help }}</div>{% endif %}
+</div>
+{% endmacro field %}

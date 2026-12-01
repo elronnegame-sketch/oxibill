@@ -1,0 +1,23 @@
+{% extends "layouts/site.html" %}
+{% block title %}Nouveau mot de passe{% endblock title %}
+{% block content %}
+<div class="auth-wrap">
+  <div class="card auth-card">
+    <h1>Nouveau mot de passe</h1>
+    <p class="muted">Choisissez un nouveau mot de passe (8 caractères minimum). Toutes vos sessions ouvertes seront déconnectées.</p>
+    {% if errors %}<div class="alert alert-error">{% for e in errors %}<div>{{ e }}</div>{% endfor %}</div>{% endif %}
+    <form method="post" action="/reset/{{ token }}">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="field">
+        <label for="password">Nouveau mot de passe</label>
+        <input type="password" id="password" name="password" required minlength="8" autofocus autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label for="password_confirm">Confirmation</label>
+        <input type="password" id="password_confirm" name="password_confirm" required minlength="8" autocomplete="new-password">
+      </div>
+      <button class="btn btn-primary btn-block btn-lg" type="submit">Enregistrer</button>
+    </form>
+  </div>
+</div>
+{% endblock content %}

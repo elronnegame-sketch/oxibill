@@ -1,0 +1,47 @@
+{% extends "layouts/client.html" %}
+{% block title %}Facture {{ invoice.number }}{% endblock title %}
+{% block page_title %}Facture {{ invoice.number }}{% endblock page_title %}
+{% block content %}
+<div class="page-header no-print">
+  <div>
+    <h1>Facture {{ invoice.number }}</h1>
+    <p><a href="/client/invoices">← Toutes mes factures</a></p>
+  </div>
+  <div class="row">
+    <button type="button" class="btn" onclick="window.print()">⎙ Imprimer / PDF</button>
+  </div>
+</div>
+
+{% if just_paid %}
+<div class="alert alert-info no-print">Merci ! Votre paiement est en cours de confirmation, cette page sera à jour dans quelques instants.</div>
+{% endif %}
+
+{% if payable %}
+<div class="card no-print mb-2">
+  <div class="card-header"><h3>Régler {{ balance | money(symbol=currency) }}</h3>{% if overdue %}<span class="badge badge-danger">En retard</span>{% endif %}</div>
+  <div class="row">
+    {% if gateways.stripe %}
+    <form method="post" action="/client/invoices/{{ invoice.id }}/pay/stripe"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-primary">💳 Carte bancaire</button></form>
+    {% endif %}
+    {% if gateways.paypal %}
+    <form method="post" action="/client/invoices/{{ invoice.id }}/pay/paypal"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn">PayPal</button></form>
+    {% endif %}
+    {% if can_use_credit %}
+    <form method="post" action="/client/invoices/{{ invoice.id }}/pay/credit"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-success" data-confirm="Utiliser votre crédit ({{ client.credit | money(symbol=currency) }}) pour régler cette facture ?">Utiliser mon crédit ({{ client.credit | money(symbol=currency) }})</button></form>
+    {% endif %}
+    {% if not gateways.stripe and not gateways.paypal and not gateways.bank and not can_use_credit %}
+    <p class="muted mb-0">Aucun moyen de paiement en ligne n'est disponible. Contactez le support pour régler cette facture.</p>
+    {% endif %}
+  </div>
+  {% if gateways.bank %}
+  <div class="alert mt-2 mb-0" id="bank">
+    <strong>Virement bancaire</strong>
+    <p class="mt-1 mb-0" style="white-space:pre-line">{{ gateways.bank_instructions }}</p>
+    <p class="small muted mt-1 mb-0">Indiquez impérativement la référence <strong class="mono">{{ invoice.number }}</strong> dans le libellé du virement. La facture sera validée à réception des fonds.</p>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+{% include "client/invoice_document.html" %}
+{% endblock content %}

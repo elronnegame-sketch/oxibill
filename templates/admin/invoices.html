@@ -1,0 +1,56 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Factures{% endblock title %}
+{% block page_title %}Factures{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Factures</h1><p>Toutes les factures émises, filtrables par statut, client et période.</p></div>
+  <a class="btn btn-primary" href="/admin/invoices/new">+ Nouvelle facture</a>
+</div>
+<div class="grid grid-4 mb-2">
+  <div class="card stat"><span class="stat-label">Factures</span><span class="stat-value">{{ stats.count }}</span></div>
+  <div class="card stat"><span class="stat-label">Montant total</span><span class="stat-value">{{ stats.sum_all | money(symbol=currency) }}</span></div>
+  <div class="card stat"><span class="stat-label">Encaissé</span><span class="stat-value text-success">{{ stats.sum_paid | money(symbol=currency) }}</span></div>
+  <div class="card stat"><span class="stat-label">Impayé</span><span class="stat-value text-warning">{{ stats.sum_unpaid | money(symbol=currency) }}</span></div>
+</div>
+<form class="card mb-2" method="get" action="/admin/invoices">
+  <div class="row">
+    <input type="search" name="q" value="{{ q.q | default(value='') }}" placeholder="N° de facture, e-mail, nom, #id" style="flex:1;min-width:220px">
+    <select name="status" style="width:auto">
+      {% set st = q.status | default(value="") %}
+      <option value="">Tous les statuts</option>
+      <option value="unpaid" {% if st == "unpaid" %}selected{% endif %}>Impayées</option>
+      <option value="overdue" {% if st == "overdue" %}selected{% endif %}>En retard</option>
+      <option value="paid" {% if st == "paid" %}selected{% endif %}>Payées</option>
+      <option value="draft" {% if st == "draft" %}selected{% endif %}>Brouillons</option>
+      <option value="cancelled" {% if st == "cancelled" %}selected{% endif %}>Annulées</option>
+      <option value="refunded" {% if st == "refunded" %}selected{% endif %}>Remboursées</option>
+    </select>
+    <label class="row small muted" style="margin:0">Du <input type="date" name="from" value="{{ q.from | default(value='') }}" style="width:auto"></label>
+    <label class="row small muted" style="margin:0">au <input type="date" name="to" value="{{ q.to | default(value='') }}" style="width:auto"></label>
+    {% if q.user_id %}<input type="hidden" name="user_id" value="{{ q.user_id }}">{% endif %}
+    <button class="btn">Filtrer</button>
+    {% if q.q or q.status or q.from or q.to or q.user_id %}<a class="btn btn-ghost" href="/admin/invoices">Réinitialiser</a>{% endif %}
+  </div>
+</form>
+<div class="card card-flush">
+  {% if invoices | length == 0 %}<div class="empty">Aucune facture ne correspond à ces critères.</div>{% else %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Numéro</th><th>Client</th><th>Émise le</th><th>Échéance</th><th class="right">Total TTC</th><th>Statut</th><th></th></tr></thead>
+    <tbody>
+    {% for i in invoices %}
+      <tr>
+        <td><a class="mono" href="/admin/invoices/{{ i.id }}">{{ i.number }}</a></td>
+        <td><a href="/admin/users/{{ i.user_id }}">{% if i.name %}{{ i.name }}{% else %}{{ i.email }}{% endif %}</a>{% if i.company %}<div class="small muted">{{ i.company }}</div>{% endif %}</td>
+        <td class="nowrap">{{ i.created_at | date_fr }}</td>
+        <td class="nowrap">{{ i.due_date | date_fr }}{% if i.overdue %} <span class="badge badge-danger">Retard</span>{% endif %}</td>
+        <td class="right nowrap">{{ i.total | money(symbol=currency) }}</td>
+        <td><span class="badge badge-{{ i.status | status_class }}">{{ i.status | status_label }}</span></td>
+        <td class="actions"><a class="btn btn-ghost btn-sm" href="/admin/invoices/{{ i.id }}">Ouvrir</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</div>
+{% include "admin/partials/pagination.html" %}
+{% endblock content %}

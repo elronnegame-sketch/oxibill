@@ -1,0 +1,23 @@
+{% extends "layouts/site.html" %}
+{% block title %}Double authentification{% endblock title %}
+{% block content %}
+<div class="auth-wrap">
+  <div class="card auth-card">
+    <h1>Double authentification</h1>
+    <p class="muted">Saisissez le code à 6 chiffres affiché par votre application d'authentification.</p>
+    {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+    <form method="post" action="/2fa" autocomplete="off">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="field">
+        <label for="code">Code de vérification</label>
+        <input type="text" id="code" name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" required autofocus autocomplete="one-time-code" placeholder="123456" style="font-size:1.4rem;letter-spacing:.3em;text-align:center">
+      </div>
+      <button class="btn btn-primary btn-block btn-lg" type="submit">Vérifier</button>
+    </form>
+    <form method="post" action="/logout" class="mt-2 center">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button class="btn btn-ghost btn-sm" type="submit">Annuler et se déconnecter</button>
+    </form>
+  </div>
+</div>
+{% endblock content %}

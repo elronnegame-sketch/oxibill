@@ -1,0 +1,18 @@
+{% extends "layouts/site.html" %}
+{% block title %}{{ category.name }}{% endblock title %}
+{% block content %}
+<section class="page-hero"><div class="container">
+  <nav class="breadcrumb small" aria-label="Fil d'Ariane"><a href="/">Accueil</a> / <a href="/store">Boutique</a> / <span>{{ category.name }}</span></nav>
+  <h1>{% if category.icon %}<span class="cat-icon">{{ category.icon }}</span>{% endif %}{{ category.name }}</h1>
+  {% if category.description %}<p class="muted">{{ category.description }}</p>{% endif %}
+  {% if categories | length > 1 %}<nav class="chip-nav" aria-label="Catégories">{% for c in categories %}<a class="chip{% if c.id == category.id %} active{% endif %}" href="/store/{{ c.slug }}">{{ c.name }}</a>{% endfor %}</nav>{% endif %}
+</div></section>
+<div class="container section">
+  {% if products | length > 0 %}
+  <div class="grid grid-auto">{% for p in products %}{% include "partials/product_card.html" %}{% endfor %}</div>
+  {% else %}
+  {% set empty_icon = "◫" %}{% set empty_title = "Aucun produit" %}{% set empty_text = "Cette catégorie ne contient pas encore de produit." %}{% set empty_link = "/store" %}{% set empty_label = "Retour à la boutique" %}
+  <div class="card">{% include "partials/empty.html" %}</div>
+  {% endif %}
+</div>
+{% endblock content %}

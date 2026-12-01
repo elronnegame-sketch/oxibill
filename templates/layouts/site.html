@@ -1,0 +1,35 @@
+{% extends "layouts/base.html" %}
+{% block body_class %}site{% endblock body_class %}
+{% block body %}
+<header class="navbar">
+  <div class="container navbar-inner">
+    <a class="brand" href="/">
+      {% if theme.logo_url %}<img src="{{ theme.logo_url }}" alt="{{ site.site_name }}" data-brand-logo>{% else %}<span class="brand-dot"></span>{{ site.site_name }}{% endif %}
+    </a>
+    <button class="nav-burger" data-toggle="#site-nav" aria-label="Menu" aria-controls="site-nav">☰</button>
+    <nav class="nav-links" id="site-nav">
+      <a href="/store" class="{% if path is starting_with('/store') or path is starting_with('/product') %}active{% endif %}">Boutique</a>
+      <a href="/announcements" class="{% if path is starting_with('/announcements') %}active{% endif %}">Annonces</a>
+      {% for p in nav_pages %}<a href="/page/{{ p.slug }}" class="{% if path == '/page/' ~ p.slug %}active{% endif %}">{{ p.title }}</a>{% endfor %}
+    </nav>
+    <div class="nav-actions">
+      {% if theme.allow_toggle %}<button class="btn btn-ghost btn-icon" data-mode-toggle title="Mode clair / sombre">◐</button>{% endif %}
+      <a href="/cart" class="btn btn-ghost nav-cart{% if path == '/cart' %} active{% endif %}" aria-label="Panier{% if cart_count %} ({{ cart_count }} article{% if cart_count > 1 %}s{% endif %}){% endif %}">Panier{% if cart_count %}<span class="nav-count">{{ cart_count }}</span>{% endif %}</a>
+      {% if user %}
+        {% if is_admin %}<a href="/admin" class="btn btn-ghost">Admin</a>{% endif %}
+        <a href="/client" class="btn btn-primary">Espace client</a>
+      {% else %}
+        <a href="/login" class="btn btn-ghost">Connexion</a>
+        <a href="/register" class="btn btn-primary">Créer un compte</a>
+      {% endif %}
+    </div>
+  </div>
+</header>
+<main id="main-content">{% block content %}{% endblock content %}</main>
+<footer class="footer">
+  <div class="container footer-inner">
+    <span class="muted" data-footer-text>{% if theme.footer_text %}{{ theme.footer_text }}{% else %}© {{ year }} {{ site.site_name }}{% endif %}</span>
+    <span class="muted">{% for p in nav_pages %}<a href="/page/{{ p.slug }}">{{ p.title }}</a> · {% endfor %}<a href="/page/cgv">CGV</a></span>
+  </div>
+</footer>
+{% endblock body %}

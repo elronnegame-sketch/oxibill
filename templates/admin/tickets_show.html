@@ -1,0 +1,107 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Ticket #{{ ticket.id }}{% endblock title %}
+{% block page_title %}Ticket #{{ ticket.id }}{% endblock page_title %}
+{% block head %}
+<style>
+.thread{display:flex;flex-direction:column;gap:14px}
+.msg{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);overflow:hidden}
+.msg-head{display:flex;justify-content:space-between;gap:10px;padding:10px 16px;background:var(--surface-2);border-bottom:1px solid var(--border);font-size:.9em}
+.msg-body{padding:14px 16px;overflow-wrap:anywhere}
+.msg.staff{border-left:4px solid var(--primary)}
+.msg.client{border-left:4px solid var(--warning)}
+.ticket-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start}
+@media (max-width:960px){.ticket-layout{grid-template-columns:1fr}}
+</style>
+{% endblock head %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>#{{ ticket.id }} — {{ ticket.subject }}</h1>
+    <p><span class="badge badge-{{ ticket.status | status_class }}">{{ ticket.status | status_label }}</span>
+      · Ouvert le {{ ticket.created_at | date_fr(time=true) }} · Mis à jour le {{ ticket.updated_at | date_fr(time=true) }}</p>
+  </div>
+  <a class="btn btn-ghost" href="/admin/tickets">← Tickets</a>
+</div>
+<div class="ticket-layout">
+  <div>
+    <div class="thread">
+      {% for m in messages %}
+      <div class="msg {% if m.is_staff %}staff{% else %}client{% endif %}">
+        <div class="msg-head">
+          <strong>{{ m.author }} {% if m.is_staff %}<span class="badge badge-info">Équipe</span>{% else %}<span class="badge badge-warning">Client</span>{% endif %}</strong>
+          <span class="muted">{{ m.created_at | date_fr(time=true) }}</span>
+        </div>
+        <div class="msg-body">{{ m.body | escape | linebreaksbr | safe }}</div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="card mt-3">
+      <div class="card-header"><h2>Répondre</h2></div>
+      <form method="post" action="/admin/tickets/{{ ticket.id }}/reply">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <div class="field"><textarea name="body" required rows="8" maxlength="20000" placeholder="Votre réponse au client…"></textarea>
+          <div class="help">Le client sera notifié par e-mail.</div></div>
+        <div class="row" style="justify-content:flex-end">
+          <select name="status" style="width:auto">
+            <option value="answered">Puis marquer « Répondu »</option>
+            <option value="closed">Puis fermer le ticket</option>
+          </select>
+          <button class="btn btn-primary" type="submit">Envoyer la réponse</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="stack">
+    <div class="card">
+      <div class="card-header"><h3>Client</h3></div>
+      {% if client %}
+      <dl class="kv">
+        <dt>Nom</dt><dd><a href="/admin/users/{{ client.id }}">{{ client_name }}</a></dd>
+        <dt>E-mail</dt><dd>{{ client.email }}</dd>
+        {% if client.company %}<dt>Société</dt><dd>{{ client.company }}</dd>{% endif %}
+        <dt>Crédit</dt><dd>{{ client.credit | money(symbol=currency) }}</dd>
+      </dl>
+      <a class="btn btn-sm btn-block mt-2" href="/admin/users/{{ client.id }}">Voir la fiche client</a>
+      {% else %}<p class="muted">Client supprimé.</p>{% endif %}
+      {% if service %}
+      <hr>
+      <div class="small muted">Service lié</div>
+      <a href="/admin/services/{{ service.id }}">#{{ service.id }} · {{ service.product_name }}{% if service.label %} — {{ service.label }}{% endif %}</a>
+      <span class="badge badge-{{ service.status | status_class }}">{{ service.status | status_label }}</span>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h3>Propriétés</h3></div>
+      <form method="post" action="/admin/tickets/{{ ticket.id }}/update">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <div class="field"><label for="st">Statut</label>
+          <select id="st" name="status">{% for s in statuses %}<option value="{{ s.key }}" {% if ticket.status == s.key %}selected{% endif %}>{{ s.label }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="pr">Priorité</label>
+          <select id="pr" name="priority">{% for p in priorities %}<option value="{{ p.key }}" {% if ticket.priority == p.key %}selected{% endif %}>{{ p.label }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="dp">Département</label>
+          <select id="dp" name="department">{% for d in departments %}<option value="{{ d.key }}" {% if ticket.department == d.key %}selected{% endif %}>{{ d.label }}</option>{% endfor %}</select></div>
+        <button class="btn btn-primary btn-block" type="submit">Enregistrer</button>
+      </form>
+    </div>
+
+    {% if other_tickets | length > 0 %}
+    <div class="card">
+      <div class="card-header"><h3>Autres tickets du client</h3></div>
+      {% for o in other_tickets %}
+      <div class="row-between small mb-0" style="padding:4px 0">
+        <a href="/admin/tickets/{{ o.id }}">#{{ o.id }} {{ o.subject | truncate(length=32) }}</a>
+        <span class="badge badge-{{ o.status | status_class }}">{{ o.status | status_label }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <form method="post" action="/admin/tickets/{{ ticket.id }}/delete">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button class="btn btn-danger btn-block" data-confirm="Supprimer définitivement ce ticket et tous ses messages ?">Supprimer le ticket</button>
+    </form>
+  </div>
+</div>
+{% endblock content %}

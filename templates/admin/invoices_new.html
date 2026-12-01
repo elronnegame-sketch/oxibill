@@ -1,0 +1,42 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Nouvelle facture{% endblock title %}
+{% block page_title %}Nouvelle facture{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Nouvelle facture</h1><p><a href="/admin/invoices">← Factures</a></p></div>
+</div>
+{% if not client %}
+<form class="card mb-2" method="get" action="/admin/invoices/new">
+  <div class="card-header"><h3>1. Client</h3></div>
+  <div class="row">
+    <input name="user_id" type="number" min="1" placeholder="N° du client (#id)" required style="max-width:260px">
+    <button class="btn">Choisir</button>
+    <span class="muted small">Ou indiquez directement son e-mail ci-dessous.</span>
+  </div>
+</form>
+{% endif %}
+<form class="card" method="post" action="/admin/invoices/new">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <div class="form-grid">
+    <div class="field">
+      <label>Client</label>
+      {% if client %}
+        <input type="hidden" name="user" value="{{ client.id }}">
+        <div><strong>{{ client.first_name }} {{ client.last_name }}</strong> <span class="muted">{{ client.email }} · #{{ client.id }}</span> <a class="small" href="/admin/invoices/new">changer</a></div>
+      {% else %}
+        <input name="user" placeholder="E-mail ou #id du client" required>
+      {% endif %}
+    </div>
+    <div class="field"><label for="due">Échéance</label><input id="due" type="date" name="due_date" value="{{ today }}" required></div>
+    <div class="field"><label for="tax">Taux de TVA (%)</label><input id="tax" name="tax_rate" value="{{ tax_rate }}" inputmode="decimal"></div>
+    <div class="field"><label for="notes">Notes (visibles sur la facture)</label><input id="notes" name="notes"></div>
+  </div>
+  <h3>Lignes</h3>
+  {% include "admin/invoices_items_rows.html" %}
+  <div class="row mt-2">
+    <label class="check"><input type="checkbox" name="send_email" value="1" checked> Envoyer l'e-mail « nouvelle facture » au client</label>
+    <label class="check"><input type="checkbox" name="draft" value="1"> Enregistrer comme brouillon (invisible pour le client)</label>
+  </div>
+  <div class="card-footer"><button class="btn btn-primary">Créer la facture</button></div>
+</form>
+{% endblock content %}

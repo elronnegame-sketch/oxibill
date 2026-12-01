@@ -1,0 +1,7 @@
+{# État vide générique. Variables : empty_icon, empty_title, empty_text, empty_link, empty_label #}
+<div class="empty">
+  <div class="empty-icon" aria-hidden="true">{{ empty_icon | default(value="◌") }}</div>
+  <h3>{{ empty_title | default(value="Rien à afficher") }}</h3>
+  {% if empty_text %}<p>{{ empty_text }}</p>{% endif %}
+  {% if empty_link %}<a class="btn btn-primary" href="{{ empty_link }}">{{ empty_label | default(value="Continuer") }}</a>{% endif %}
+</div>

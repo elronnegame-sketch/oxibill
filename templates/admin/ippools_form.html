@@ -1,0 +1,82 @@
+{% extends "layouts/admin.html" %}
+{% block title %}{% if p.id %}Modifier le pool{% else %}Nouveau pool d'IP{% endif %}{% endblock title %}
+{% block page_title %}Pools d'IP{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>{% if p.id %}Modifier « {{ p.name }} »{% else %}Nouveau pool d'IP{% endif %}</h1>
+    <p><a href="{% if p.id %}/admin/ip-pools/{{ p.id }}{% else %}/admin/ip-pools{% endif %}">← Retour</a></p>
+  </div>
+</div>
+
+{% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+
+<form method="post" action="{% if p.id %}/admin/ip-pools/{{ p.id }}{% else %}/admin/ip-pools{% endif %}" class="card" style="max-width:900px">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <div class="form-grid">
+    <div class="field">
+      <label for="name">Nom *</label>
+      <input id="name" name="name" required maxlength="100" value="{{ p.name | default(value='') }}" placeholder="Paris – IPv4 publiques">
+    </div>
+    <div class="field">
+      <label for="family">Famille</label>
+      <select id="family" name="family">
+        <option value="4" {% if p.family != 6 %}selected{% endif %}>IPv4</option>
+        <option value="6" {% if p.family == 6 %}selected{% endif %}>IPv6</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="cidr">Réseau (CIDR) *</label>
+      <input id="cidr" name="cidr" required class="mono" value="{{ p.cidr | default(value='') }}" placeholder="203.0.113.0/24">
+      <div class="help">Ex. 203.0.113.0/24, 198.51.100.4/32 (IP failover) ou 2001:db8:1::/64. L'adresse est normalisée sur le début du réseau.</div>
+    </div>
+    <div class="field">
+      <label for="gateway">Passerelle</label>
+      <input id="gateway" name="gateway" class="mono" value="{{ p.gateway | default(value='') }}" placeholder="203.0.113.1">
+      <div class="help">Doit appartenir au réseau (sauf /31, /32, /127, /128). Elle n'est jamais attribuée.</div>
+    </div>
+    <div class="field">
+      <label for="dns">Serveurs DNS</label>
+      <input id="dns" name="dns" class="mono" value="{{ p.dns | default(value='') }}" placeholder="1.1.1.1,8.8.8.8">
+      <div class="help">Séparés par des virgules.</div>
+    </div>
+    <div class="field">
+      <label for="server_id">Serveur lié</label>
+      <select id="server_id" name="server_id">
+        <option value="">— Aucun (pool partagé) —</option>
+        {% for s in servers %}<option value="{{ s.id }}" {% if p.server_id == s.id %}selected{% endif %}>{{ s.name }} ({{ s.kind }}){% if not s.active %} — inactif{% endif %}</option>{% endfor %}
+      </select>
+      <div class="help">Utilisé quand le produit n'a pas de pool explicite : le pool lié au serveur choisi est pris.</div>
+    </div>
+    <div class="field">
+      <label for="vlan">VLAN</label>
+      <input id="vlan" name="vlan" type="number" min="1" max="4094" value="{{ p.vlan | default(value='') }}" placeholder="Aucun">
+    </div>
+    <div class="field">
+      <label for="bridge">Bridge</label>
+      <input id="bridge" name="bridge" class="mono" maxlength="15" value="{{ p.bridge | default(value='vmbr0') }}" placeholder="vmbr0">
+    </div>
+    <div class="field">
+      <label for="mac_prefix">Préfixe MAC</label>
+      <input id="mac_prefix" name="mac_prefix" class="mono" value="{{ p.mac_prefix | default(value='') }}" placeholder="52:54:00">
+      <div class="help">Optionnel. Une MAC est générée à l'attribution pour chaque IP qui n'en a pas (MAC virtuelles OVH, Hetzner…).</div>
+    </div>
+    <div class="field full">
+      <label for="notes">Notes</label>
+      <textarea id="notes" name="notes" rows="3" style="min-height:70px">{{ p.notes | default(value='') }}</textarea>
+    </div>
+    <div class="field full">
+      <label class="check"><input type="checkbox" name="autofill" value="1" {% if p.autofill %}checked{% endif %}> Remplir automatiquement le pool après l'enregistrement</label>
+      <div class="help">IPv4 : toutes les adresses hôtes sauf réseau, broadcast et passerelle. IPv6 : le nombre d'adresses ci-dessous à partir de ::2. Les adresses déjà présentes sont conservées.</div>
+    </div>
+    <div class="field">
+      <label for="v6_max">Adresses IPv6 à générer</label>
+      <input id="v6_max" name="v6_max" type="number" min="1" max="65536" value="{{ p.v6_max | default(value=v6_default) }}">
+    </div>
+  </div>
+  <div class="card-footer">
+    <a class="btn btn-ghost" href="{% if p.id %}/admin/ip-pools/{{ p.id }}{% else %}/admin/ip-pools{% endif %}">Annuler</a>
+    <button class="btn btn-primary">{% if p.id %}Enregistrer{% else %}Créer le pool{% endif %}</button>
+  </div>
+</form>
+{% endblock content %}

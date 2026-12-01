@@ -1,0 +1,50 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Modèle « {{ key }} »{% endblock title %}
+{% block page_title %}Modèles d'e-mails{% endblock page_title %}
+{% block head %}<style>.mail-preview{width:100%;min-height:640px;border:1px solid var(--border);border-radius:calc(var(--radius) - 4px);background:#fff}</style>{% endblock head %}
+{% block content %}
+<div class="page-header">
+  <div><h1>{{ description }}</h1><p><a href="/admin/email-templates">← Modèles</a> · <span class="mono">{{ key }}</span></p></div>
+  <form method="post" action="/admin/email-templates/{{ key }}/test" class="row">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <input type="email" name="to" placeholder="{{ user.email }}" style="width:220px">
+    <button class="btn" title="Envoie le modèle enregistré avec les variables d'exemple">✉ Envoyer un test</button>
+  </form>
+</div>
+<div class="grid grid-2">
+  <form class="card" method="post" action="/admin/email-templates/{{ key }}" id="tpl-form">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <div class="field"><label for="subject">Sujet</label><input id="subject" name="subject" value="{{ subject }}" required></div>
+    <div class="field"><label for="body">Corps (HTML + Tera)</label><textarea id="body" name="body" class="code" spellcheck="false">{{ body }}</textarea>
+      <div class="help">Variables : <span class="mono">{{ vars }}</span>, ainsi que <span class="mono">site.*</span> et <span class="mono">app_url</span>. Le corps est inséré dans la mise en page commune (<span class="mono">emails/layout.html</span>). Classes utiles : <span class="mono">btn-wrap</span>/<span class="mono">btn</span>, <span class="mono">items</span>, <span class="mono">muted</span>, <span class="mono">warn</span>.</div>
+    </div>
+    <details class="mb-2"><summary class="muted">Variables d'exemple utilisées pour l'aperçu (JSON modifiable)</summary>
+      <textarea id="vars" class="code" style="min-height:220px" spellcheck="false">{{ sample }}</textarea>
+    </details>
+    <div class="card-footer"><button type="button" class="btn" id="btn-preview">Actualiser l'aperçu</button><button class="btn btn-primary">Enregistrer</button></div>
+  </form>
+  <div class="card">
+    <div class="card-header"><h3>Aperçu</h3><span class="muted small" id="pv-subject"></span></div>
+    <div id="pv-error" class="alert alert-error" hidden></div>
+    <iframe class="mail-preview" id="pv" sandbox="" title="Aperçu de l'e-mail" src="/admin/email-templates/{{ key }}/preview"></iframe>
+  </div>
+</div>
+{% endblock content %}
+{% block scripts %}
+<script>
+(function(){
+  const $ = s => document.querySelector(s);
+  let t;
+  async function refresh(){
+    try{
+      const r = await OXI.post('/admin/email-templates/{{ key }}/preview', {subject: $('#subject').value, body: $('#body').value, vars: $('#vars').value});
+      if (r.error){ $('#pv-error').hidden = false; $('#pv-error').textContent = r.error; return; }
+      $('#pv-error').hidden = true; $('#pv-subject').textContent = r.subject; $('#pv').srcdoc = r.html;
+    }catch(e){ $('#pv-error').hidden = false; $('#pv-error').textContent = e.message; }
+  }
+  $('#btn-preview').addEventListener('click', refresh);
+  ['#subject','#body','#vars'].forEach(s => $(s).addEventListener('input', () => { clearTimeout(t); t = setTimeout(refresh, 600); }));
+  refresh();
+})();
+</script>
+{% endblock scripts %}

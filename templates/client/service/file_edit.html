@@ -1,0 +1,28 @@
+{% extends "layouts/client.html" %}
+{% block title %}{{ name }} · {{ path }}{% endblock title %}
+{% block page_title %}Gestionnaire de fichiers{% endblock page_title %}
+{% block head %}
+<style>
+#fe-content{min-height:62vh;white-space:pre;overflow-wrap:normal;overflow:auto}
+.fe-bar{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}
+.fe-path{font-family:var(--mono);word-break:break-all}
+</style>
+{% endblock head %}
+{% block content %}
+{% include "client/service/_header.html" %}
+<form method="post" action="/client/services/{{ service.id }}/files/save" id="fe-form" class="card">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <input type="hidden" name="path" value="{{ path }}">
+  <div class="fe-bar">
+    <span class="fe-path">{{ path }}</span>
+    <div class="row" style="gap:6px">
+      <span class="muted small" id="fe-dirty" hidden>Modifications non enregistrées</span>
+      <a class="btn btn-ghost btn-sm" href="/client/services/{{ service.id }}/files?dir={{ dir | urlencode }}">← Retour</a>
+      <a class="btn btn-ghost btn-sm" href="/client/services/{{ service.id }}/files/download?path={{ path | urlencode }}" target="_blank" rel="noopener">Télécharger</a>
+      <button class="btn btn-primary btn-sm" title="Ctrl+S">Enregistrer</button>
+    </div>
+  </div>
+  <textarea class="code" id="fe-content" name="content" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Contenu de {{ name }}">{{ content }}</textarea>
+</form>
+{% endblock content %}
+{% block scripts %}<script src="/static/js/files.js?v={{ version }}"></script>{% endblock scripts %}

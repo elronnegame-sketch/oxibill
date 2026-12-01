@@ -1,0 +1,33 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Coupons{% endblock title %}
+{% block page_title %}Coupons{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Codes promo</h1><p>Remises en pourcentage ou montant fixe, ponctuelles ou récurrentes.</p></div>
+  <a class="btn btn-primary" href="/admin/coupons/new">+ Nouveau coupon</a>
+</div>
+<div class="card card-flush">
+  {% if coupons | length == 0 %}<div class="empty">Aucun coupon pour l'instant.</div>{% else %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Code</th><th>Remise</th><th>Type</th><th>Produits</th><th>Utilisations</th><th>Expiration</th><th>État</th><th></th></tr></thead>
+    <tbody>
+    {% for c in coupons %}
+      <tr>
+        <td><a class="mono" href="/admin/coupons/{{ c.id }}">{{ c.code }}</a></td>
+        <td>{% if c.kind == "percent" %}{{ c.value }} %{% else %}{{ c.value | money(symbol=currency) }}{% endif %}</td>
+        <td>{% if c.recurring %}Récurrente{% else %}Première facture{% endif %}</td>
+        <td>{% if c.products_count == 0 %}Tous{% else %}{{ c.products_count }} produit{% if c.products_count > 1 %}s{% endif %}{% endif %}</td>
+        <td>{{ c.uses }}{% if c.max_uses %} / {{ c.max_uses }}{% endif %}</td>
+        <td>{% if c.expires_at %}{{ c.expires_at | date_fr(time=true) }}{% else %}—{% endif %}</td>
+        <td>{% if c.usable %}<span class="badge badge-success">Utilisable</span>{% elif not c.active %}<span class="badge badge-muted">Désactivé</span>{% elif c.expired %}<span class="badge badge-danger">Expiré</span>{% else %}<span class="badge badge-warning">Épuisé</span>{% endif %}</td>
+        <td class="actions">
+          <a class="btn btn-ghost btn-sm" href="/admin/coupons/{{ c.id }}">Modifier</a>
+          <form class="inline" method="post" action="/admin/coupons/{{ c.id }}/delete"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-ghost btn-sm" data-confirm="Supprimer le coupon {{ c.code }} ?">Supprimer</button></form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</div>
+{% endblock content %}

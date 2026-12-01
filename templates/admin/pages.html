@@ -1,0 +1,36 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Pages{% endblock title %}
+{% block page_title %}Pages{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Pages</h1><p>Pages de contenu du site public (CGV, contact, à propos…), accessibles via <code>/page/&lt;slug&gt;</code>.</p></div>
+  <a class="btn btn-primary" href="/admin/pages/new">＋ Nouvelle page</a>
+</div>
+<div class="card card-flush">
+  {% if pages | length > 0 %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Titre</th><th>Adresse</th><th>Statut</th><th>Navigation</th><th>Ordre</th><th class="actions">Actions</th></tr></thead>
+      <tbody>
+        {% for p in pages %}
+        <tr>
+          <td><a href="/admin/pages/{{ p.id }}"><strong>{{ p.title }}</strong></a></td>
+          <td><a class="mono small" href="/page/{{ p.slug }}" target="_blank" rel="noopener">/page/{{ p.slug }}</a></td>
+          <td>{% if p.published %}<span class="badge badge-success">Publiée</span>{% else %}<span class="badge badge-warning">Brouillon</span>{% endif %}</td>
+          <td>{% if p.show_in_nav %}<span class="badge badge-info">Oui</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td>{{ p.sort }}</td>
+          <td class="actions">
+            <a class="btn btn-sm" href="/admin/pages/{{ p.id }}">Modifier</a>
+            <form method="post" action="/admin/pages/{{ p.id }}/delete" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-sm btn-ghost text-danger" data-confirm="Supprimer définitivement la page « {{ p.title }} » ?">Supprimer</button></form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {% set empty_icon = "▢" %}{% set empty_title = "Aucune page" %}{% set empty_text = "Créez votre première page de contenu." %}{% set empty_link = "/admin/pages/new" %}{% set empty_label = "Nouvelle page" %}
+  {% include "partials/empty.html" %}
+  {% endif %}
+</div>
+{% endblock content %}

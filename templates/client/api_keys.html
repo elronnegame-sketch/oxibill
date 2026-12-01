@@ -1,0 +1,56 @@
+{% extends "layouts/client.html" %}
+{% block title %}Clés API{% endblock title %}
+{% block page_title %}Clés API{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Clés API</h1><p>Accédez à votre compte depuis vos scripts. Traitez ces clés comme des mots de passe.</p></div>
+</div>
+
+{% if new_key %}
+<div class="alert alert-success">
+  <strong>Nouvelle clé « {{ new_key.name }} »</strong> — copiez-la maintenant, elle ne sera plus jamais affichée :
+  <div class="input-group mt-1">
+    <input type="text" readonly value="{{ new_key.key }}" class="mono" onfocus="this.select()">
+    <button type="button" class="btn" data-copy="{{ new_key.key }}">Copier</button>
+  </div>
+  <div class="small muted mt-1">Utilisation : en-tête <code>Authorization: Bearer {{ new_key.key | truncate(length=12) }}</code></div>
+</div>
+{% endif %}
+
+<div class="grid grid-3" style="align-items:start">
+  <div class="card">
+    <div class="card-header"><h2>Nouvelle clé</h2></div>
+    <form method="post" action="/client/api-keys">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="field"><label for="name">Nom</label><input type="text" id="name" name="name" required maxlength="100" placeholder="Ex. : script de sauvegarde"></div>
+      <button class="btn btn-primary btn-block" type="submit">Générer une clé</button>
+      <div class="help mt-1">{{ keys | length }} / {{ max_keys }} clés utilisées.</div>
+    </form>
+  </div>
+  <div class="card" style="grid-column:span 2">
+    <div class="card-header"><h2>Mes clés</h2></div>
+    {% if keys | length > 0 %}
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Nom</th><th>Créée le</th><th>Dernière utilisation</th><th></th></tr></thead>
+      <tbody>
+      {% for k in keys %}
+        <tr>
+          <td><strong>{{ k.name }}</strong></td>
+          <td class="nowrap">{{ k.created_at | date_fr(time=true) }}</td>
+          <td class="nowrap">{% if k.last_used_at %}{{ k.last_used_at | date_fr(time=true) }}{% else %}<span class="muted">Jamais</span>{% endif %}</td>
+          <td class="actions">
+            <form method="post" action="/client/api-keys/{{ k.id }}/delete" class="inline">
+              <input type="hidden" name="_csrf" value="{{ csrf }}">
+              <button class="btn btn-sm btn-danger" data-confirm="Supprimer définitivement la clé « {{ k.name }} » ? Les scripts qui l'utilisent ne fonctionneront plus.">Supprimer</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}
+    <div class="empty">Aucune clé API.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock content %}

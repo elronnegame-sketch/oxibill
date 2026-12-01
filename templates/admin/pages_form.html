@@ -1,0 +1,65 @@
+{% extends "layouts/admin.html" %}
+{% block title %}{% if is_new %}Nouvelle page{% else %}{{ page.title }}{% endif %}{% endblock title %}
+{% block page_title %}Pages{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <nav class="breadcrumb small"><a href="/admin/pages">Pages</a> / <span>{% if is_new %}Nouvelle{% else %}{{ page.title }}{% endif %}</span></nav>
+    <h1>{% if is_new %}Nouvelle page{% else %}Modifier la page{% endif %}</h1>
+  </div>
+  <div class="row">
+    {% if not is_new %}<a class="btn" href="/page/{{ page.slug }}" target="_blank" rel="noopener">Voir la page ↗</a>{% endif %}
+    <button class="btn btn-primary" form="page-form">Enregistrer</button>
+  </div>
+</div>
+<form method="post" action="{% if is_new %}/admin/pages/new{% else %}/admin/pages/{{ page.id }}{% endif %}" id="page-form" class="config-layout">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <div class="card">
+    <div class="field"><label for="title">Titre</label><input id="title" name="title" value="{{ page.title }}" required maxlength="200"></div>
+    <div class="field">
+      <div class="row-between"><label for="body">Contenu (HTML)</label>
+        <div class="seg" role="group"><button type="button" class="active" data-body-view="edit">Éditer</button><button type="button" data-body-view="preview">Aperçu</button></div></div>
+      <textarea id="body" name="body" class="code" spellcheck="false">{{ page.body }}</textarea>
+      <div id="body-preview" class="prose body-preview" hidden></div>
+      <div class="help">HTML autorisé (titres, paragraphes, listes, liens, images…).</div>
+    </div>
+  </div>
+  <aside class="card summary">
+    <h3>Publication</h3>
+    <div class="field"><label for="slug">Slug</label>
+      <div class="input-group"><span class="input-addon">/page/</span><input id="slug" name="slug" value="{{ page.slug }}" required maxlength="80" pattern="[a-z0-9]+(-[a-z0-9]+)*" class="mono"></div>
+      <div class="help">Minuscules, chiffres et tirets.</div></div>
+    <div class="field"><label for="sort">Ordre</label><input id="sort" name="sort" type="number" value="{{ page.sort }}" step="1"></div>
+    <label class="check"><input type="checkbox" name="published" value="1" {% if page.published %}checked{% endif %}> Publiée</label>
+    <label class="check mt-1"><input type="checkbox" name="show_in_nav" value="1" {% if page.show_in_nav %}checked{% endif %}> Afficher dans la navigation</label>
+    <button class="btn btn-primary btn-block mt-2">Enregistrer</button>
+    {% if not is_new %}
+    <hr>
+    <button class="btn btn-danger btn-block" form="page-delete" data-confirm="Supprimer définitivement cette page ?">Supprimer la page</button>
+    {% endif %}
+  </aside>
+</form>
+{% if not is_new %}<form method="post" action="/admin/pages/{{ page.id }}/delete" id="page-delete"><input type="hidden" name="_csrf" value="{{ csrf }}"></form>{% endif %}
+{% endblock content %}
+{% block scripts %}
+<script>
+(function () {
+  var title = document.getElementById('title'), slug = document.getElementById('slug');
+  var auto = !slug.value;
+  slug.addEventListener('input', function () { auto = false; });
+  title.addEventListener('input', function () {
+    if (!auto) return;
+    slug.value = title.value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
+  });
+  var body = document.getElementById('body'), prev = document.getElementById('body-preview');
+  document.querySelectorAll('[data-body-view]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('[data-body-view]').forEach(function (x) { x.classList.toggle('active', x === b); });
+      var p = b.dataset.bodyView === 'preview';
+      if (p) { prev.innerHTML = body.value; prev.querySelectorAll('script').forEach(function (s) { s.remove(); }); }
+      prev.hidden = !p; body.hidden = p;
+    });
+  });
+})();
+</script>
+{% endblock scripts %}

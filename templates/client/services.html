@@ -1,0 +1,109 @@
+{% extends "layouts/client.html" %}
+{% block title %}Mes services{% endblock title %}
+{% block page_title %}Mes services{% endblock page_title %}
+{% block head %}
+<style>
+.svc-filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:18px}
+.svc-filters .chips{display:flex;gap:6px;flex-wrap:wrap;flex:1}
+.svc-filters .chip{padding:5px 12px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--muted);font-size:.88em;text-decoration:none!important}
+.svc-filters .chip.active{background:color-mix(in srgb,var(--primary) 16%,transparent);border-color:color-mix(in srgb,var(--primary) 45%,transparent);color:var(--text)}
+.svc-filters .chip small{opacity:.7;margin-left:4px}
+.svc-filters form{display:flex;gap:6px}
+.svc-filters input[type=search]{width:240px}
+.svc-card{display:flex;flex-direction:column;gap:12px;color:var(--text);text-decoration:none!important;transition:border-color .15s,transform .15s}
+.svc-card:hover{border-color:color-mix(in srgb,var(--primary) 50%,var(--border));transform:translateY(-1px)}
+.svc-card .svc-title{font-weight:650;font-size:1.05em;margin:0;word-break:break-word}
+.svc-card .svc-sub{color:var(--muted);font-size:.88em}
+.svc-card .kv{font-size:.9em;gap:4px 14px}
+.svc-card .svc-foot{display:flex;justify-content:space-between;align-items:center;border-top:1px dashed var(--border);padding-top:10px;font-size:.9em}
+.view-toggle .btn.active{background:var(--surface-2);border-color:var(--border)}
+</style>
+{% endblock head %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Mes services</h1>
+    <p>{{ total }} service{% if total > 1 %}s{% endif %} au total</p>
+  </div>
+  <div class="row">
+    <div class="row view-toggle">
+      <a class="btn btn-ghost btn-sm {% if view == 'cards' %}active{% endif %}" href="?view=cards&status={{ status | urlencode }}&q={{ q | urlencode }}" title="Cartes">▦ Cartes</a>
+      <a class="btn btn-ghost btn-sm {% if view == 'table' %}active{% endif %}" href="?view=table&status={{ status | urlencode }}&q={{ q | urlencode }}" title="Tableau">☰ Tableau</a>
+    </div>
+    <a class="btn btn-primary" href="/store">＋ Commander</a>
+  </div>
+</div>
+
+<div class="svc-filters">
+  <div class="chips">
+    <a class="chip {% if status == '' %}active{% endif %}" href="?view={{ view }}&q={{ q | urlencode }}">Tous<small>{{ total }}</small></a>
+    {% for sc in status_counts %}
+    <a class="chip {% if status == sc.status %}active{% endif %}" href="?view={{ view }}&status={{ sc.status }}&q={{ q | urlencode }}">{{ sc.status | status_label }}<small>{{ sc.count }}</small></a>
+    {% endfor %}
+  </div>
+  <form method="get" action="/client/services" role="search">
+    <input type="hidden" name="view" value="{{ view }}">
+    {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+    <input type="search" name="q" value="{{ q }}" placeholder="Libellé, nom d'hôte ou IP…" aria-label="Rechercher un service">
+    <button class="btn btn-sm">Rechercher</button>
+    {% if q %}<a class="btn btn-ghost btn-sm" href="?view={{ view }}{% if status %}&status={{ status }}{% endif %}">Effacer</a>{% endif %}
+  </form>
+</div>
+
+{% if services | length == 0 %}
+<div class="card empty">
+  {% if q or status %}
+    <p>Aucun service ne correspond à vos critères.</p>
+    <a class="btn" href="/client/services">Réinitialiser les filtres</a>
+  {% else %}
+    <p>Vous n'avez encore aucun service.</p>
+    <a class="btn btn-primary" href="/store">Découvrir nos offres</a>
+  {% endif %}
+</div>
+{% elif view == 'table' %}
+<div class="card card-flush">
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Service</th><th>Produit</th><th>IP principale</th><th>Statut</th><th>Prix</th><th>Échéance</th><th></th></tr></thead>
+      <tbody>
+      {% for s in services %}
+        <tr>
+          <td><a href="/client/services/{{ s.id }}"><strong>{{ s.name }}</strong></a>
+            {% if s.label and s.hostname %}<div class="muted small">{{ s.hostname }}</div>{% endif %}</td>
+          <td>{{ s.product_name | default(value="—") }}</td>
+          <td class="mono">{% if s.primary_ip %}<span class="copy" data-copy="{{ s.primary_ip }}" title="Copier">{{ s.primary_ip }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td><span class="badge badge-{{ s.status | status_class }}">{{ s.status | status_label }}</span>{% if s.cancel_requested %} <span class="badge badge-warning" title="Annulation demandée">Annulation</span>{% endif %}</td>
+          <td class="nowrap">{{ s.price | money(symbol=currency) }} <span class="muted small">/ {{ s.billing_cycle | cycle_label | lower }}</span></td>
+          <td class="nowrap">{% if s.next_due %}{{ s.next_due | date_fr }}{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td class="actions"><a class="btn btn-sm" href="/client/services/{{ s.id }}">Gérer</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="grid grid-auto">
+  {% for s in services %}
+  <a class="card svc-card" href="/client/services/{{ s.id }}">
+    <div class="row-between">
+      <div style="min-width:0">
+        <p class="svc-title">{{ s.name }}</p>
+        <div class="svc-sub">{{ s.product_name | default(value="Produit supprimé") }}</div>
+      </div>
+      <span class="badge badge-{{ s.status | status_class }}">{{ s.status | status_label }}</span>
+    </div>
+    <dl class="kv">
+      {% if s.hostname %}<dt>Hôte</dt><dd class="mono">{{ s.hostname }}</dd>{% endif %}
+      <dt>IP</dt><dd class="mono">{{ s.primary_ip | default(value="—") }}</dd>
+      <dt>Échéance</dt><dd>{% if s.next_due %}{{ s.next_due | date_fr }}{% else %}—{% endif %}</dd>
+    </dl>
+    <div class="svc-foot">
+      <span><strong>{{ s.price | money(symbol=currency) }}</strong> <span class="muted">/ {{ s.billing_cycle | cycle_label | lower }}</span></span>
+      {% if s.cancel_requested %}<span class="badge badge-warning">Annulation demandée</span>{% else %}<span class="muted">Gérer →</span>{% endif %}
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock content %}

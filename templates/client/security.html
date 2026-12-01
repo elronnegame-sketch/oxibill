@@ -1,0 +1,110 @@
+{% extends "layouts/client.html" %}
+{% block title %}Sécurité{% endblock title %}
+{% block page_title %}Sécurité{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Sécurité du compte</h1><p>Mot de passe, double authentification et sessions actives.</p></div>
+</div>
+<div class="grid grid-2" style="align-items:start">
+  <div class="card">
+    <div class="card-header"><h2>Changer de mot de passe</h2></div>
+    <form method="post" action="/client/security/password">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="field"><label for="current_password">Mot de passe actuel</label><input type="password" id="current_password" name="current_password" required autocomplete="current-password"></div>
+      <div class="field"><label for="password">Nouveau mot de passe</label><input type="password" id="password" name="password" required minlength="8" autocomplete="new-password"><div class="help">8 caractères minimum.</div></div>
+      <div class="field"><label for="password_confirm">Confirmation</label><input type="password" id="password_confirm" name="password_confirm" required minlength="8" autocomplete="new-password"></div>
+      <p class="small muted">Vos autres sessions seront déconnectées.</p>
+      <button class="btn btn-primary" type="submit">Mettre à jour</button>
+    </form>
+  </div>
+
+  <div class="card" id="2fa">
+    <div class="card-header"><h2>Double authentification (2FA)</h2>
+      {% if has_2fa %}<span class="badge badge-success">Activée</span>{% else %}<span class="badge badge-muted">Désactivée</span>{% endif %}
+    </div>
+    {% if has_2fa %}
+      <p>Un code de votre application d'authentification vous est demandé à chaque connexion.</p>
+      <form method="post" action="/client/security/2fa/disable">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <div class="field"><label for="disable_password">Mot de passe</label><input type="password" id="disable_password" name="password" required autocomplete="current-password"></div>
+        <button class="btn btn-danger" type="submit" data-confirm="Désactiver la double authentification ? Votre compte sera moins protégé.">Désactiver la 2FA</button>
+      </form>
+    {% elif setup %}
+      <ol class="small" style="padding-left:18px">
+        <li>Scannez ce QR code avec une application (Google Authenticator, Aegis, 1Password, Bitwarden…).</li>
+        <li>Saisissez le code à 6 chiffres affiché pour confirmer.</li>
+      </ol>
+      <div class="row" style="align-items:flex-start;gap:20px">
+        <div id="totp-qr" data-url="{{ setup.url }}" style="background:#fff;padding:8px;border-radius:8px;line-height:0;min-width:180px;min-height:180px"></div>
+        <div style="flex:1;min-width:200px">
+          <div class="small muted">Saisie manuelle de la clé :</div>
+          <code class="copy" data-copy="{{ setup.secret | replace(from=' ', to='') }}" style="word-break:break-all">{{ setup.secret }}</code>
+          <form method="post" action="/client/security/2fa/enable" class="mt-2" autocomplete="off">
+            <input type="hidden" name="_csrf" value="{{ csrf }}">
+            <div class="field"><label for="code">Code de vérification</label>
+              <input type="text" id="code" name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" required autocomplete="one-time-code" placeholder="123456"></div>
+            <div class="row">
+              <button class="btn btn-primary" type="submit">Activer</button>
+              <button class="btn btn-ghost" type="submit" formaction="/client/security/2fa/cancel" formnovalidate data-no-loading="1">Annuler</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    {% else %}
+      <p>Protégez votre compte avec un code à usage unique généré par votre téléphone, en plus de votre mot de passe.</p>
+      <form method="post" action="/client/security/2fa/setup">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <button class="btn btn-primary" type="submit">Activer la 2FA</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card mt-3">
+  <div class="card-header"><h2>Sessions actives</h2>
+    {% if sessions | length > 1 %}
+    <form method="post" action="/client/security/sessions/revoke-others" class="inline">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button class="btn btn-sm btn-danger" data-confirm="Déconnecter toutes les autres sessions ?">Déconnecter les autres sessions</button>
+    </form>
+    {% endif %}
+  </div>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Appareil</th><th>Adresse IP</th><th>Ouverte le</th><th>Expire le</th><th></th></tr></thead>
+    <tbody>
+    {% for s in sessions %}
+      <tr>
+        <td><span class="small">{{ s.user_agent | default(value="Inconnu") | truncate(length=90) }}</span>
+          {% if s.current %} <span class="badge badge-success">Session actuelle</span>{% endif %}</td>
+        <td class="mono">{{ s.ip | default(value="—") }}</td>
+        <td class="nowrap">{{ s.created_at | date_fr(time=true) }}</td>
+        <td class="nowrap">{{ s.expires_at | date_fr }}</td>
+        <td class="actions">
+          {% if not s.current %}
+          <form method="post" action="/client/security/sessions/{{ s.hid }}/revoke" class="inline">
+            <input type="hidden" name="_csrf" value="{{ csrf }}">
+            <button class="btn btn-sm btn-ghost" data-confirm="Révoquer cette session ?">Révoquer</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock content %}
+{% block scripts %}
+{% if setup %}
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+<script>
+(function () {
+  var el = document.getElementById('totp-qr');
+  if (!el || typeof qrcode === 'undefined') return;
+  var qr = qrcode(0, 'M');
+  qr.addData(el.dataset.url);
+  qr.make();
+  el.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: false });
+})();
+</script>
+{% endif %}
+{% endblock scripts %}

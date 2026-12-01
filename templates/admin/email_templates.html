@@ -1,0 +1,24 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Modèles d'e-mails{% endblock title %}
+{% block page_title %}Modèles d'e-mails{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Modèles d'e-mails</h1><p>Sujets et contenus (syntaxe Tera) des e-mails envoyés automatiquement.</p></div>
+</div>
+{% if not mail_enabled %}<div class="alert alert-warning">L'envoi d'e-mails est désactivé : les messages sont seulement journalisés. Activez-le dans <a href="/admin/settings">Paramètres</a>.</div>{% endif %}
+<div class="card card-flush">
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Modèle</th><th>Sujet</th><th>Variables</th><th></th></tr></thead>
+    <tbody>
+    {% for t in templates %}
+      <tr>
+        <td><strong>{{ t.description }}</strong><div class="mono small muted">{{ t.key }}</div></td>
+        <td>{% if t.exists %}{{ t.subject }}{% else %}<span class="badge badge-warning">Manquant</span>{% endif %}</td>
+        <td class="small muted">{{ t.vars }}</td>
+        <td class="actions"><a class="btn btn-sm" href="/admin/email-templates/{{ t.key }}">{% if t.exists %}Modifier{% else %}Créer{% endif %}</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock content %}

@@ -1,0 +1,7 @@
+{# Carte d'annonce. Attend `a` (id, title, excerpt, created_at). #}
+<article class="card ann-card">
+  <span class="small muted">{{ a.created_at | date_fr }}</span>
+  <h3><a href="/announcements/{{ a.id }}">{{ a.title }}</a></h3>
+  <p class="muted mb-0">{{ a.excerpt }}</p>
+  <a class="small ann-more" href="/announcements/{{ a.id }}">Lire la suite →</a>
+</article>

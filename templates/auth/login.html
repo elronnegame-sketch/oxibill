@@ -1,0 +1,30 @@
+{% extends "layouts/site.html" %}
+{% block title %}Connexion{% endblock title %}
+{% block content %}
+<div class="auth-wrap">
+  <div class="card auth-card">
+    <h1>Connexion</h1>
+    <p class="muted">Accédez à votre espace client.</p>
+    {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+    <form method="post" action="/login" autocomplete="on">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+      <div class="field">
+        <label for="email">Adresse e-mail</label>
+        <input type="email" id="email" name="email" value="{{ email }}" required autofocus autocomplete="username">
+      </div>
+      <div class="field">
+        <div class="row-between"><label for="password">Mot de passe</label><a class="small" href="/forgot">Mot de passe oublié ?</a></div>
+        <div class="input-group">
+          <input type="password" id="password" name="password" required autocomplete="current-password">
+          <button type="button" class="btn" data-reveal="#password" title="Afficher / masquer">👁</button>
+        </div>
+      </div>
+      <button class="btn btn-primary btn-block btn-lg" type="submit">Se connecter</button>
+    </form>
+    {% if allow_registration %}
+    <p class="center muted mt-2 mb-0">Pas encore de compte ? <a href="/register">Créer un compte</a></p>
+    {% endif %}
+  </div>
+</div>
+{% endblock content %}

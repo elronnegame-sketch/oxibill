@@ -1,0 +1,8 @@
+<div class="page-header svc-head">
+  <div style="min-width:0">
+    <div class="breadcrumb small"><a href="/client/services">Mes services</a><span>›</span>{% if sub_title is defined %}<a href="/client/services/{{ service.id }}">{{ name }}</a><span>›</span><span>{{ sub_title }}</span>{% else %}<span>{{ name }}</span>{% endif %}</div>
+    <h1 class="row" style="gap:10px">{{ name }} <span class="badge badge-{{ service.status | status_class }}">{{ service.status | status_label }}</span></h1>
+    <p>{% if product_name is defined and product_name %}{{ product_name }}{% endif %}{% if service.hostname %}{% if product_name is defined and product_name %} · {% endif %}<span class="mono">{{ service.hostname }}</span>{% endif %}{% if primary_ip is defined and primary_ip %} · <span class="mono copy" data-copy="{{ primary_ip }}" title="Copier">{{ primary_ip }}</span>{% endif %}</p>
+  </div>
+  {% if header_actions is defined %}<div class="row">{% for a in header_actions %}<a class="btn {{ a.class | default(value='') }}" href="{{ a.href }}"{% if a.blank is defined %} target="_blank" rel="noopener"{% endif %}>{{ a.label }}</a>{% endfor %}</div>{% endif %}
+</div>

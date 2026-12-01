@@ -1,0 +1,62 @@
+{% extends "layouts/site.html" %}
+{% block title %}Accueil{% endblock title %}
+{% block content %}
+<section class="hero{% if theme.hero_image %} hero-with-image{% endif %}">
+  <div class="container hero-grid">
+    <div class="hero-text">
+      <span class="hero-eyebrow">{{ site.site_name }}</span>
+      <h1 data-hero-title>{{ theme.hero_title | default(value="Hébergement haute performance") }}</h1>
+      <p data-hero-subtitle>{{ theme.hero_subtitle | default(value="") }}</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary btn-lg" href="/store">Voir les offres</a>
+        {% if user %}<a class="btn btn-lg" href="/client">Mon espace client</a>{% else %}<a class="btn btn-lg" href="/register">Créer un compte</a>{% endif %}
+      </div>
+    </div>
+    {% if theme.hero_image %}<div class="hero-media"><img src="{{ theme.hero_image }}" alt="" data-hero-image></div>{% endif %}
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    {% if categories | length == 0 %}
+      {% set empty_icon = "◫" %}{% set empty_title = "La boutique ouvre bientôt" %}{% set empty_text = "Aucune offre n'est encore publiée." %}
+      <div class="card">{% include "partials/empty.html" %}</div>
+    {% endif %}
+    {% for c in categories %}
+    <div class="cat-section">
+      <div class="cat-head">
+        <div>
+          <h2>{% if c.category.icon %}<span class="cat-icon">{{ c.category.icon }}</span>{% endif %}{{ c.category.name }}</h2>
+          {% if c.category.description %}<p class="muted">{{ c.category.description }}</p>{% endif %}
+        </div>
+        <a class="btn btn-ghost" href="/store/{{ c.category.slug }}">Tout voir{% if c.total > 0 %} ({{ c.total }}){% endif %} →</a>
+      </div>
+      {% if c.products | length > 0 %}
+      <div class="grid grid-auto">{% for p in c.products %}{% include "partials/product_card.html" %}{% endfor %}</div>
+      {% else %}<p class="muted">Aucun produit dans cette catégorie pour le moment.</p>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="section section-alt">
+  <div class="container">
+    <h2 class="section-title">Pourquoi nous choisir ?</h2>
+    <div class="grid grid-4 feature-grid">
+      <div class="feature"><div class="feature-icon">⚡</div><h3>Déploiement instantané</h3><p class="muted">Votre service est installé automatiquement dès le paiement reçu.</p></div>
+      <div class="feature"><div class="feature-icon">🛡</div><h3>Infrastructure fiable</h3><p class="muted">Matériel récent, réseau redondant et sauvegardes régulières.</p></div>
+      <div class="feature"><div class="feature-icon">⌘</div><h3>Contrôle total</h3><p class="muted">Console, redémarrage, réinstallation : tout depuis votre espace client.</p></div>
+      <div class="feature"><div class="feature-icon">✉</div><h3>Support réactif</h3><p class="muted">Une équipe à votre écoute via le système de tickets.</p></div>
+    </div>
+  </div>
+</section>
+
+{% if theme.show_announcements and announcements | length > 0 %}
+<section class="section">
+  <div class="container">
+    <div class="cat-head"><h2>Dernières annonces</h2><a class="btn btn-ghost" href="/announcements">Toutes les annonces →</a></div>
+    <div class="grid grid-3">{% for a in announcements %}{% include "partials/announcement_card.html" %}{% endfor %}</div>
+  </div>
+</section>
+{% endif %}
+{% endblock content %}

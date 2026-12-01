@@ -1,0 +1,512 @@
+{% extends "layouts/client.html" %}
+{% block title %}{{ name }}{% endblock title %}
+{% block page_title %}Mes services{% endblock page_title %}
+{% block head %}
+<style>
+.svc-live .metric{display:flex;flex-direction:column;gap:6px}
+.svc-live .metric .row-between{font-size:.9em}
+.svc-live .metric .val{font-weight:600}
+.svc-live .metric .sub{font-size:.8em;color:var(--muted)}
+.pw-field{display:flex;gap:6px;align-items:center}
+.pw-field input{font-family:var(--mono);max-width:260px}
+.power-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.power-grid .btn{flex-direction:column;align-items:flex-start;padding:14px 16px;gap:2px;white-space:normal;text-align:left}
+.power-grid .btn small{font-weight:400;opacity:.8}
+.tpl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-bottom:16px}
+.tpl-grid .choice span{text-align:left}
+.tpl-family{font-size:.78em;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:12px 0 8px}
+.secret-box{font-family:var(--mono);font-size:1.1em;padding:10px 14px;background:var(--surface-2);border:1px dashed var(--warning);border-radius:8px;display:inline-flex;gap:10px;align-items:center;word-break:break-all}
+.timeline{list-style:none;margin:0;padding:0}
+.timeline li{display:grid;grid-template-columns:150px 1fr;gap:12px;padding:10px 0;border-bottom:1px solid var(--border)}
+.timeline li:last-child{border-bottom:0}
+.timeline .when{color:var(--muted);font-size:.88em}
+.timeline .act{font-family:var(--mono);font-size:.78em;color:var(--muted)}
+.state-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--muted);margin-right:6px;vertical-align:middle}
+.state-dot.on{background:var(--success);box-shadow:0 0 0 3px color-mix(in srgb,var(--success) 25%,transparent)}
+.state-dot.off{background:var(--danger)}
+.state-dot.mid{background:var(--warning)}
+@media (max-width:760px){.timeline li{grid-template-columns:1fr;gap:2px}}
+</style>
+{% endblock head %}
+{% block content %}
+{% include "client/service/_header.html" %}
+
+{% if owner %}
+<div class="alert alert-info">Vue administrateur : ce service appartient à <strong>{{ owner.name | default(value=owner.email) }}</strong> ({{ owner.email }}).</div>
+{% endif %}
+{% if unpaid %}
+<div class="alert alert-warning row-between">
+  <span>La facture <strong>{{ unpaid.number }}</strong> ({{ unpaid.total | money(symbol=currency) }}) est en attente de paiement, échéance le {{ unpaid.due_date | date_fr }}.</span>
+  <a class="btn btn-sm btn-warning" href="/client/invoices/{{ unpaid.id }}">Payer la facture</a>
+</div>
+{% endif %}
+{% if service.status == "suspended" %}
+<div class="alert alert-danger"><strong>Service suspendu.</strong> {% if service.suspend_reason %}Motif : {{ service.suspend_reason }}. {% endif %}Les actions sont désactivées jusqu'à sa réactivation.</div>
+{% elif service.status == "pending" %}
+<div class="alert alert-warning">Ce service est en attente (paiement ou validation). Il sera installé automatiquement dès que possible.</div>
+{% elif service.status == "provisioning" %}
+<div class="alert alert-info">Installation en cours… cette page se mettra à jour lorsque le service sera prêt.</div>
+{% elif service.status == "failed" %}
+<div class="alert alert-danger">L'installation du service a échoué. Notre équipe a été prévenue ; vous pouvez aussi <a href="/client/tickets">ouvrir un ticket</a>.</div>
+{% elif service.status == "terminated" or service.status == "cancelled" %}
+<div class="alert">Ce service est {{ service.status | status_label | lower }}. Il est conservé ici pour historique.</div>
+{% elif not has_module %}
+<div class="alert alert-info">Ce service est géré manuellement par notre équipe : aucune action à distance n'est disponible.</div>
+{% endif %}
+{% if service.cancel_requested %}
+<div class="alert alert-warning row-between">
+  <span>Annulation demandée : le service sera résilié à l'échéance{% if service.next_due %} du {{ service.next_due | date_fr }}{% endif %}.</span>
+  <form method="post" action="/client/services/{{ service.id }}/cancel/revoke" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-sm">Retirer la demande</button></form>
+</div>
+{% endif %}
+
+<div class="tabs" data-tabs>
+  <button data-tab="overview">Aperçu</button>
+  {% if actionable and caps.power %}<button data-tab="power">Alimentation</button>{% endif %}
+  {% if actionable and caps.console %}<button data-tab="console">Console</button>{% endif %}
+  {% if actionable and caps.reinstall %}<button data-tab="reinstall">Réinstallation</button>{% endif %}
+  {% if actionable and caps.files %}<a href="/client/services/{{ service.id }}/files">Fichiers ↗</a>{% endif %}
+  {% if actionable and caps.backups %}<button data-tab="backups">Sauvegardes</button>{% endif %}
+  <button data-tab="settings">Paramètres</button>
+  <button data-tab="history">Historique</button>
+</div>
+
+{# ------------------------------------------------------------------ Aperçu #}
+<div class="tab-panel" id="tab-overview">
+  {% if actionable and (caps.stats or caps.power) %}
+  <div class="card svc-live mb-2" id="live" data-url="/client/services/{{ service.id }}/status.json">
+    <div class="card-header">
+      <h3><span class="state-dot" id="st-dot"></span><span id="st-state">Chargement…</span></h3>
+      <span class="muted small" id="st-uptime"></span>
+    </div>
+    {% if caps.stats %}
+    <div class="grid grid-4">
+      <div class="metric"><div class="row-between"><span class="muted">Processeur</span><span class="val" id="st-cpu">—</span></div><div class="progress"><span id="pb-cpu" style="width:0"></span></div><span class="sub" id="st-cpu-sub">&nbsp;</span></div>
+      <div class="metric"><div class="row-between"><span class="muted">Mémoire</span><span class="val" id="st-mem">—</span></div><div class="progress"><span id="pb-mem" style="width:0"></span></div><span class="sub" id="st-mem-sub">&nbsp;</span></div>
+      <div class="metric"><div class="row-between"><span class="muted">Disque</span><span class="val" id="st-disk">—</span></div><div class="progress"><span id="pb-disk" style="width:0"></span></div><span class="sub" id="st-disk-sub">&nbsp;</span></div>
+      <div class="metric"><div class="row-between"><span class="muted">Réseau</span><span class="val">&nbsp;</span></div><div class="small">↓ <span id="st-in">—</span></div><div class="small">↑ <span id="st-out">—</span></div></div>
+    </div>
+    {% endif %}
+    <p class="muted small mb-0 mt-1" id="st-error" hidden></p>
+  </div>
+  {% endif %}
+
+  <div class="grid grid-2">
+    <div class="card">
+      <div class="card-header"><h3>Informations</h3></div>
+      <dl class="kv">
+        <dt>Produit</dt><dd>{{ product_name | default(value="—") }}</dd>
+        <dt>Statut</dt><dd><span class="badge badge-{{ service.status | status_class }}">{{ service.status | status_label }}</span></dd>
+        {% if service.hostname %}<dt>Nom d'hôte</dt><dd class="mono">{{ service.hostname }}</dd>{% endif %}
+        <dt>Cycle</dt><dd>{{ service.billing_cycle | cycle_label }}</dd>
+        <dt>Prix</dt><dd><strong>{{ service.price | money(symbol=currency) }}</strong>{% if service.billing_cycle != "onetime" %} <span class="muted">/ {{ service.billing_cycle | cycle_label | lower }}</span>{% endif %}</dd>
+        <dt>Prochaine échéance</dt><dd>{% if service.next_due %}{{ service.next_due | date_fr }}{% else %}—{% endif %}</dd>
+        <dt>Créé le</dt><dd>{{ service.created_at | date_fr }}</dd>
+        <dt>Référence</dt><dd class="mono">#{{ service.id }}</dd>
+      </dl>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h3>Accès</h3></div>
+      {% if creds | length == 0 and not has_password %}
+        <p class="muted mb-0">Aucun identifiant n'est encore disponible pour ce service.</p>
+      {% else %}
+      <dl class="kv">
+        {% if creds.username %}<dt>Utilisateur</dt><dd class="mono"><span class="copy" data-copy="{{ creds.username }}" title="Copier">{{ creds.username }}</span></dd>{% endif %}
+        {% if has_password %}
+        <dt>Mot de passe</dt>
+        <dd><div class="pw-field">
+          <input type="password" id="svc-pw" value="••••••••••••" readonly aria-label="Mot de passe">
+          <button type="button" class="btn btn-sm" id="pw-reveal">Révéler</button>
+          <button type="button" class="btn btn-sm" id="pw-copy">Copier</button>
+        </div></dd>
+        {% endif %}
+        {% if creds.panel_url %}<dt>Panel</dt><dd><a href="{{ creds.panel_url }}" target="_blank" rel="noopener">{{ creds.panel_url }} ↗</a></dd>{% endif %}
+        {% if creds.sftp %}<dt>SFTP</dt><dd class="mono"><span class="copy" data-copy="{{ creds.sftp }}">{{ creds.sftp }}</span></dd>{% endif %}
+        {% if creds.sftp_host %}<dt>SFTP</dt><dd class="mono"><span class="copy" data-copy="{{ creds.sftp_host }}{% if creds.sftp_port %}:{{ creds.sftp_port }}{% endif %}">{{ creds.sftp_host }}{% if creds.sftp_port %}:{{ creds.sftp_port }}{% endif %}</span></dd>{% endif %}
+        {% for k, v in creds %}{% if k not in ["username", "panel_url", "sftp", "sftp_host", "sftp_port", "ip"] %}
+        <dt>{{ k | replace(from="_", to=" ") | capitalize }}</dt><dd class="mono"><span class="copy" data-copy="{{ v }}">{{ v }}</span></dd>
+        {% endif %}{% endfor %}
+      </dl>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card mt-2">
+    <div class="card-header"><h3>Adresses IP</h3><span class="muted small">{{ ips | length }} adresse{% if ips | length > 1 %}s{% endif %}</span></div>
+    {% if ips | length == 0 %}
+      <p class="muted mb-0">{% if creds.ip %}<span class="mono copy" data-copy="{{ creds.ip }}">{{ creds.ip }}</span>{% else %}Aucune adresse IP dédiée.{% endif %}</p>
+    {% else %}
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Adresse</th><th>Type</th><th>Reverse DNS</th></tr></thead>
+      <tbody>{% for ip in ips %}
+        <tr><td class="mono"><span class="copy" data-copy="{{ ip.address }}">{{ ip.address }}</span></td>
+          <td>{% if ip.is_primary %}<span class="badge badge-success">Principale</span>{% else %}<span class="badge">Secondaire</span>{% endif %} <span class="muted small">{% if ip.address is containing(":") %}IPv6{% else %}IPv4{% endif %}</span></td>
+          <td class="mono">{{ ip.rdns | default(value="—") }}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% endif %}
+  </div>
+</div>
+
+{# ------------------------------------------------------------ Alimentation #}
+{% if actionable and caps.power %}
+<div class="tab-panel" id="tab-power">
+  <div class="card">
+    <div class="card-header"><h3>Alimentation</h3><span class="small"><span class="state-dot" id="pw-dot"></span><span id="pw-state">—</span></span></div>
+    <div class="power-grid">
+      <button class="btn btn-success" data-power="start">▶ Démarrer<small>Allume le service</small></button>
+      <button class="btn" data-power="restart">↻ Redémarrer<small>Redémarrage propre</small></button>
+      <button class="btn btn-warning" data-power="shutdown" data-confirm-msg="Arrêter proprement le service ?">⏻ Arrêter<small>Arrêt propre (ACPI / commande stop)</small></button>
+      <button class="btn btn-danger" data-power="{% if caps.console == 'terminal' %}kill{% else %}stop{% endif %}" data-confirm-msg="Forcer l'arrêt ? Les données non enregistrées seront perdues.">✕ Forcer l'arrêt<small>Équivaut à couper le courant</small></button>
+    </div>
+    <p class="muted small mt-2 mb-0">Une action toutes les 5 secondes au maximum.</p>
+  </div>
+</div>
+{% endif %}
+
+{# ----------------------------------------------------------------- Console #}
+{% if actionable and caps.console %}
+<div class="tab-panel" id="tab-console">
+  <div class="card">
+    <div class="card-header"><h3>Console</h3></div>
+    {% if caps.console == "vnc" %}
+      <p>Accédez à l'écran de votre machine comme si vous étiez devant (console graphique VNC), même sans réseau ou en cas de problème de démarrage.</p>
+    {% elif caps.console == "terminal" %}
+      <p>Suivez la sortie de votre serveur en temps réel et envoyez des commandes.</p>
+    {% else %}
+      <p>La console est fournie par le panel de gestion.</p>
+    {% endif %}
+    <div class="row">
+      <a class="btn btn-primary" href="/client/services/{{ service.id }}/console" target="_blank" rel="noopener">Ouvrir la console ↗</a>
+      <a class="btn btn-ghost" href="/client/services/{{ service.id }}/console">Ouvrir dans cet onglet</a>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{# --------------------------------------------------------- Réinstallation #}
+{% if actionable and caps.reinstall %}
+<div class="tab-panel" id="tab-reinstall">
+  <div class="card">
+    <div class="card-header"><h3>Réinstaller le service</h3></div>
+    <div id="ri-result" hidden></div>
+    <form id="ri-form" autocomplete="off">
+      <div class="alert alert-danger"><strong>Attention :</strong> la réinstallation efface définitivement toutes les données du service. Un nouveau mot de passe sera généré ; les adresses IP sont conservées.</div>
+      {% if caps.templates %}
+        {% if template_groups | length == 0 %}
+          <p class="muted">Aucun système n'est disponible pour ce serveur. Contactez le support.</p>
+        {% else %}
+          {% for g in template_groups %}
+          <div class="tpl-family">{{ g.label }}</div>
+          <div class="tpl-grid">
+            {% for t in g.items %}
+            <label class="choice"><input type="radio" name="template_id" value="{{ t.id }}" {% if t.id == service.template_id %}checked{% endif %} required><span>{{ t.name }}{% if t.id == service.template_id %}<br><small class="muted">actuel</small>{% endif %}</span></label>
+            {% endfor %}
+          </div>
+          {% endfor %}
+        {% endif %}
+      {% endif %}
+      <div class="field" style="max-width:420px">
+        <label for="ri-confirm">Pour confirmer, saisissez <code>{{ confirm_word }}</code></label>
+        <input type="text" id="ri-confirm" name="confirm" required data-expect="{{ confirm_word }}" spellcheck="false" autocapitalize="off">
+      </div>
+      <button class="btn btn-danger" id="ri-submit" data-no-loading="1" disabled>Réinstaller maintenant</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+{# ------------------------------------------------------------ Sauvegardes #}
+{% if actionable and caps.backups %}
+<div class="tab-panel" id="tab-backups">
+  <div class="card">
+    <div class="card-header">
+      <h3>Sauvegardes</h3>
+      <form id="bk-form" class="row" style="gap:6px">
+        <input type="text" name="name" maxlength="100" placeholder="Nom (facultatif)" style="width:220px">
+        <button class="btn btn-primary btn-sm" data-no-loading="1">Créer une sauvegarde</button>
+      </form>
+    </div>
+    <div id="bk-list" data-url="/client/services/{{ service.id }}/backups.json"><p class="muted">Chargement…</p></div>
+  </div>
+</div>
+{% endif %}
+
+{# ------------------------------------------------------------- Paramètres #}
+<div class="tab-panel" id="tab-settings">
+  <div class="grid grid-2">
+    <div class="card">
+      <div class="card-header"><h3>Libellé</h3></div>
+      <form method="post" action="/client/services/{{ service.id }}/label">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <div class="field"><label for="f-label">Nom affiché dans votre espace</label>
+          <input type="text" id="f-label" name="label" maxlength="100" value="{{ service.label }}" placeholder="ex. Serveur web production" {% if service.status == "terminated" %}disabled{% endif %}></div>
+        <button class="btn" {% if service.status == "terminated" %}disabled{% endif %}>Enregistrer</button>
+      </form>
+    </div>
+
+    {% if actionable and caps.hostname %}
+    <div class="card">
+      <div class="card-header"><h3>Nom d'hôte</h3></div>
+      <form method="post" action="/client/services/{{ service.id }}/hostname">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <div class="field"><label for="f-host">Nom d'hôte</label>
+          <input type="text" id="f-host" name="hostname" value="{{ service.hostname }}" required maxlength="253" pattern="[A-Za-z0-9.\-]+" spellcheck="false">
+          <div class="help">Peut nécessiter un redémarrage pour être pris en compte.</div></div>
+        <button class="btn">Modifier</button>
+      </form>
+    </div>
+    {% endif %}
+
+    {% if actionable and caps.reset_password %}
+    <div class="card">
+      <div class="card-header"><h3>Mot de passe</h3></div>
+      <p class="muted">Génère un nouveau mot de passe {% if creds.username %}pour l'utilisateur <code>{{ creds.username }}</code>{% else %}d'accès{% endif %}. L'ancien ne fonctionnera plus.</p>
+      <div id="rp-result" class="mb-2" hidden></div>
+      <button type="button" class="btn btn-warning" id="rp-btn">Réinitialiser le mot de passe</button>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if actionable and caps.rdns and ips | length > 0 %}
+  <div class="card mt-2">
+    <div class="card-header"><h3>Reverse DNS</h3></div>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Adresse</th><th>Reverse DNS (PTR)</th><th></th></tr></thead>
+      <tbody>{% for ip in ips %}
+      <tr>
+        <td class="mono">{{ ip.address }}</td>
+        <td colspan="2">
+          <form method="post" action="/client/services/{{ service.id }}/rdns" class="row" style="gap:6px;flex-wrap:nowrap">
+            <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="ip_id" value="{{ ip.id }}">
+            <input type="text" name="rdns" value="{{ ip.rdns }}" placeholder="srv.exemple.fr" maxlength="253" spellcheck="false">
+            <button class="btn btn-sm">Enregistrer</button>
+          </form>
+        </td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    <p class="muted small mt-2 mb-0">Le nom indiqué doit pointer (enregistrement A/AAAA) vers l'adresse correspondante. Laissez vide pour supprimer.</p>
+  </div>
+  {% endif %}
+
+  {% if cancellable %}
+  <div class="card mt-2">
+    <div class="card-header"><h3>Annulation</h3></div>
+    {% if service.cancel_requested %}
+      <p>Une demande d'annulation est enregistrée{% if service.cancel_reason %} (« {{ service.cancel_reason }} »){% endif %}. Le service restera actif jusqu'à l'échéance{% if service.next_due %} du <strong>{{ service.next_due | date_fr }}</strong>{% endif %}, puis sera résilié sans nouvelle facturation.</p>
+      <form method="post" action="/client/services/{{ service.id }}/cancel/revoke"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn">Retirer la demande d'annulation</button></form>
+    {% else %}
+      <form method="post" action="/client/services/{{ service.id }}/cancel">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <p class="muted">Le service restera actif jusqu'à l'échéance{% if service.next_due %} du <strong>{{ service.next_due | date_fr }}</strong>{% endif %}, puis sera résilié et ses données supprimées. Aucune nouvelle facture ne sera émise.</p>
+        <div class="field"><label for="f-reason">Raison de l'annulation</label>
+          <textarea id="f-reason" name="reason" required minlength="3" maxlength="1000" placeholder="Aidez-nous à nous améliorer…"></textarea></div>
+        <label class="check field"><input type="checkbox" name="confirm" value="1" required> Je comprends que le service et ses données seront supprimés à l'échéance.</label>
+        <button class="btn btn-danger" data-confirm="Confirmer la demande d'annulation ?">Demander l'annulation à l'échéance</button>
+      </form>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+
+{# ------------------------------------------------------------- Historique #}
+<div class="tab-panel" id="tab-history">
+  <div class="card">
+    <div class="card-header"><h3>Historique</h3><span class="muted small">{{ events | length }} évènement{% if events | length > 1 %}s{% endif %}</span></div>
+    {% if events | length == 0 %}
+      <p class="muted mb-0">Aucun évènement pour le moment.</p>
+    {% else %}
+    <ul class="timeline">
+      {% for e in events %}
+      <li>
+        <span class="when">{{ e.at | date_fr(time=true) }}</span>
+        <div>{{ e.message | default(value=e.action) }}<div class="act">{{ e.action }}{% if e.who %} · {{ e.who }}{% endif %}</div></div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+</div>
+{% endblock content %}
+
+{% block scripts %}
+<script>
+(function () {
+  'use strict';
+  const SID = {{ service.id }};
+  const base = '/client/services/' + SID;
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmtBytes = b => { b = Number(b) || 0; const u = ['o', 'Ko', 'Mo', 'Go', 'To']; let i = 0; while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; } return b.toLocaleString('fr-FR', { maximumFractionDigits: i ? 1 : 0 }) + ' ' + u[i]; };
+  const fmtUptime = s => { s = Math.floor(Number(s) || 0); if (!s) return ''; const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return 'En ligne depuis ' + (d ? d + ' j ' : '') + (d || h ? h + ' h ' : '') + m + ' min'; };
+  const STATES = { running: ['En ligne', 'on'], stopped: ['Arrêté', 'off'], offline: ['Hors ligne', 'off'], installing: ['Installation…', 'mid'], starting: ['Démarrage…', 'mid'], stopping: ['Arrêt en cours…', 'mid'], suspended: ['Suspendu', 'off'], unknown: ['État inconnu', ''] };
+  const setBar = (id, pct) => { const el = $('#pb-' + id); if (!el) return; pct = Math.max(0, Math.min(100, Number(pct) || 0)); el.style.width = pct + '%'; el.parentElement.classList.toggle('warn', pct >= 75 && pct < 90); el.parentElement.classList.toggle('crit', pct >= 90); };
+  const setText = (sel, t) => { const el = $(sel); if (el) el.textContent = t; };
+
+  // ---- Statut en direct ----
+  const live = $('#live');
+  if (live) {
+    let timer = null, busy = false;
+    const poll = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const r = await fetch(live.dataset.url, { headers: { Accept: 'application/json' } });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || r.statusText);
+        const st = STATES[d.state] || [d.state, ''];
+        ['#st', '#pw'].forEach(p => { setText(p + '-state', st[0]); const dot = $(p + '-dot'); if (dot) dot.className = 'state-dot ' + st[1]; });
+        setText('#st-uptime', d.state === 'running' ? fmtUptime(d.uptime) : '');
+        if (d.stats) {
+          setText('#st-cpu', (d.cpu_percent || 0).toLocaleString('fr-FR') + ' %'); setBar('cpu', d.cpu_percent);
+          setText('#st-cpu-sub', d.cpu_cores ? d.cpu_cores + ' cœur' + (d.cpu_cores > 1 ? 's' : '') : ' ');
+          setText('#st-mem', d.mem_total ? d.mem_pct.toLocaleString('fr-FR') + ' %' : fmtBytes(d.mem_used)); setBar('mem', d.mem_pct);
+          setText('#st-mem-sub', fmtBytes(d.mem_used) + (d.mem_total ? ' / ' + fmtBytes(d.mem_total) : ''));
+          setText('#st-disk', d.disk_total ? d.disk_pct.toLocaleString('fr-FR') + ' %' : fmtBytes(d.disk_used)); setBar('disk', d.disk_pct);
+          setText('#st-disk-sub', fmtBytes(d.disk_used) + (d.disk_total ? ' / ' + fmtBytes(d.disk_total) : ''));
+          setText('#st-in', fmtBytes(d.net_in)); setText('#st-out', fmtBytes(d.net_out));
+        }
+        $('#st-error').hidden = true;
+      } catch (e) {
+        const el = $('#st-error'); el.textContent = 'Statut indisponible : ' + e.message; el.hidden = false;
+        setText('#st-state', 'État inconnu');
+      } finally { busy = false; }
+    };
+    poll(); timer = setInterval(poll, 5000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+    window.OXI_refreshStatus = () => setTimeout(poll, 1500);
+  }
+
+  // ---- Mot de passe : révéler / copier ----
+  let pwCache = null;
+  const getPw = async () => {
+    if (pwCache) return pwCache;
+    const r = await fetch(base + '/password', { headers: { Accept: 'application/json' } });
+    const d = await r.json(); if (!r.ok) throw new Error(d.error || r.statusText);
+    pwCache = d.password; return pwCache;
+  };
+  const pwIn = $('#svc-pw');
+  if (pwIn) {
+    $('#pw-reveal').addEventListener('click', async e => {
+      try {
+        if (pwIn.type === 'password') { pwIn.value = await getPw(); pwIn.type = 'text'; e.target.textContent = 'Masquer'; }
+        else { pwIn.type = 'password'; pwIn.value = '••••••••••••'; e.target.textContent = 'Révéler'; }
+      } catch (err) { OXI.toast(err.message, 'error'); }
+    });
+    $('#pw-copy').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(await getPw()); OXI.toast('Mot de passe copié', 'success'); } catch (err) { OXI.toast(err.message || 'Copie impossible', 'error'); }
+    });
+  }
+
+  // ---- Alimentation ----
+  const powerBtns = Array.from(document.querySelectorAll('[data-power]'));
+  powerBtns.forEach(b => b.addEventListener('click', async () => {
+    if (b.dataset.confirmMsg && !confirm(b.dataset.confirmMsg)) return;
+    powerBtns.forEach(x => x.disabled = true);
+    try {
+      const d = await OXI.post(base + '/power/' + b.dataset.power, {});
+      OXI.toast(d.message || 'Action envoyée', 'success');
+      if (window.OXI_refreshStatus) window.OXI_refreshStatus();
+    } catch (e) { OXI.toast(e.message, 'error'); }
+    setTimeout(() => powerBtns.forEach(x => x.disabled = false), 5000);
+  }));
+
+  // Affiche un secret une seule fois.
+  const showSecret = (box, title, pw) => {
+    box.innerHTML = '<div class="alert alert-success"><p><strong>' + esc(title) + '</strong></p>' +
+      '<div class="secret-box"><span>' + esc(pw) + '</span><button type="button" class="btn btn-sm" data-copy="' + esc(pw) + '">Copier</button></div>' +
+      '<p class="small muted mt-1 mb-0">Notez-le maintenant : il ne sera plus affiché ici (il reste consultable via « Révéler » dans l\'aperçu).</p></div>';
+    box.hidden = false; pwCache = null;
+  };
+
+  // ---- Réinstallation ----
+  const riForm = $('#ri-form');
+  if (riForm) {
+    const confirmIn = $('#ri-confirm'), submit = $('#ri-submit'), result = $('#ri-result');
+    const check = () => { submit.disabled = confirmIn.value.trim() !== confirmIn.dataset.expect; };
+    confirmIn.addEventListener('input', check);
+    const pollJob = async () => {
+      try {
+        const r = await fetch(base + '/reinstall/status', { headers: { Accept: 'application/json' } });
+        const d = await r.json();
+        if (d.state === 'running') { result.innerHTML = '<div class="alert alert-info">Réinstallation en cours… (' + d.elapsed + ' s). Ne fermez pas cette page pour voir le nouveau mot de passe.</div>'; setTimeout(pollJob, 3000); return; }
+        if (d.state === 'done') {
+          if (d.password) showSecret(result, 'Réinstallation terminée. Nouveau mot de passe :', d.password);
+          else result.innerHTML = '<div class="alert alert-success">Réinstallation terminée.</div>';
+        } else if (d.state === 'failed') {
+          result.innerHTML = '<div class="alert alert-danger">La réinstallation a échoué : ' + esc(d.error) + '</div>';
+        }
+        riForm.hidden = false; riForm.reset(); check();
+      } catch (e) { setTimeout(pollJob, 5000); }
+    };
+    riForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (submit.disabled) return;
+      if (!confirm('Dernière confirmation : toutes les données seront effacées. Continuer ?')) return;
+      const fd = new FormData(riForm);
+      const tpl = fd.get('template_id');
+      submit.disabled = true;
+      try {
+        await OXI.post(base + '/reinstall', { template_id: tpl ? Number(tpl) : null, confirm: confirmIn.value.trim() });
+        riForm.hidden = true; result.hidden = false;
+        result.innerHTML = '<div class="alert alert-info">Réinstallation lancée…</div>';
+        setTimeout(pollJob, 2000);
+      } catch (err) { OXI.toast(err.message, 'error'); check(); }
+    });
+    // Une réinstallation lancée précédemment depuis cette session ?
+    fetch(base + '/reinstall/status').then(r => r.json()).then(d => { if (d.state === 'running') { riForm.hidden = true; result.hidden = false; pollJob(); } }).catch(() => {});
+  }
+
+  // ---- Réinitialisation du mot de passe ----
+  const rpBtn = $('#rp-btn');
+  if (rpBtn) rpBtn.addEventListener('click', async () => {
+    if (!confirm('Générer un nouveau mot de passe ? L\'ancien ne fonctionnera plus.')) return;
+    rpBtn.disabled = true;
+    try { const d = await OXI.post(base + '/reset-password', {}); showSecret($('#rp-result'), 'Nouveau mot de passe :', d.password); }
+    catch (e) { OXI.toast(e.message, 'error'); }
+    rpBtn.disabled = false;
+  });
+
+  // ---- Sauvegardes ----
+  const bkList = $('#bk-list');
+  if (bkList) {
+    let loaded = false;
+    const load = async () => {
+      loaded = true;
+      try {
+        const r = await fetch(bkList.dataset.url, { headers: { Accept: 'application/json' } });
+        const d = await r.json(); if (!r.ok) throw new Error(d.error || r.statusText);
+        if (!d.backups.length) { bkList.innerHTML = '<p class="muted mb-0">Aucune sauvegarde pour le moment.</p>'; return; }
+        bkList.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>Nom</th><th>Taille</th><th>Date</th><th>État</th><th></th></tr></thead><tbody>' +
+          d.backups.map(b => '<tr><td>' + esc(b.name) + '</td><td>' + (b.size ? fmtBytes(b.size) : '—') + '</td><td>' + esc(b.created_at ? new Date(b.created_at).toLocaleString('fr-FR') : '—') + '</td><td>' +
+            (b.completed ? '<span class="badge badge-success">Terminée</span>' : '<span class="badge badge-warning">En cours</span>') + '</td><td class="actions">' +
+            (b.completed ? '<button class="btn btn-sm" data-bk="restore" data-id="' + esc(b.id) + '" data-name="' + esc(b.name) + '">Restaurer</button> ' : '') +
+            '<button class="btn btn-sm btn-danger" data-bk="delete" data-id="' + esc(b.id) + '" data-name="' + esc(b.name) + '">Supprimer</button></td></tr>').join('') +
+          '</tbody></table></div>';
+        if (d.backups.some(b => !b.completed)) setTimeout(load, 10000);
+      } catch (e) { bkList.innerHTML = '<p class="text-danger mb-0">' + esc(e.message) + '</p>'; }
+    };
+    const tabBtn = document.querySelector('[data-tab=backups]');
+    if (location.hash === '#backups') load();
+    tabBtn.addEventListener('click', () => { if (!loaded) load(); });
+    bkList.addEventListener('click', async e => {
+      const b = e.target.closest('[data-bk]'); if (!b) return;
+      const restore = b.dataset.bk === 'restore';
+      const msg = restore ? 'Restaurer « ' + b.dataset.name + ' » ? Les données actuelles seront remplacées.' : 'Supprimer définitivement « ' + b.dataset.name + ' » ?';
+      if (!confirm(msg)) return;
+      b.disabled = true;
+      try { const d = await OXI.post(base + '/backups/' + encodeURIComponent(b.dataset.id) + '/' + b.dataset.bk, {}); OXI.toast(d.message, 'success'); load(); }
+      catch (err) { OXI.toast(err.message, 'error'); b.disabled = false; }
+    });
+    $('#bk-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const btn = e.target.querySelector('button'); btn.disabled = true;
+      try { const d = await OXI.post(base + '/backups', { name: e.target.elements.name.value }); OXI.toast(d.message, 'success'); e.target.reset(); setTimeout(load, 1500); }
+      catch (err) { OXI.toast(err.message, 'error'); }
+      btn.disabled = false;
+    });
+  }
+})();
+</script>
+{% endblock scripts %}

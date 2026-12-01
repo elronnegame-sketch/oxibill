@@ -1,0 +1,115 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Facture {{ invoice.number }}{% endblock title %}
+{% block page_title %}Facture {{ invoice.number }}{% endblock page_title %}
+{% block content %}
+<div class="page-header no-print">
+  <div>
+    <h1>Facture {{ invoice.number }} <span class="badge badge-{{ invoice.status | status_class }}">{{ invoice.status | status_label }}</span></h1>
+    <p><a href="/admin/invoices">← Factures</a> · Client : <a href="/admin/users/{{ client.id }}">{{ client.first_name }} {{ client.last_name }} ({{ client.email }})</a> · Crédit : {{ client.credit | money(symbol=currency) }}</p>
+  </div>
+  <div class="row">
+    <button type="button" class="btn" onclick="window.print()">⎙ Imprimer / PDF</button>
+    <form method="post" action="/admin/invoices/{{ invoice.id }}/resend" class="row">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <select name="template" style="width:auto">
+        <option value="invoice_created">E-mail : nouvelle facture</option>
+        <option value="invoice_reminder">E-mail : rappel</option>
+        <option value="invoice_overdue">E-mail : retard</option>
+        <option value="invoice_paid" {% if invoice.status == "paid" %}selected{% endif %}>E-mail : paiement reçu</option>
+      </select>
+      <button class="btn">✉ Renvoyer</button>
+    </form>
+  </div>
+</div>
+
+<div class="tabs no-print" data-tabs>
+  <button data-tab="doc">Facture</button>
+  {% if editable %}<button data-tab="edit">Modifier les lignes</button>{% endif %}
+  <button data-tab="actions">Paiement & actions</button>
+  <button data-tab="history">Transactions ({{ transactions | length }})</button>
+</div>
+
+<div class="tab-panel" id="tab-doc">
+  {% include "client/invoice_document.html" %}
+</div>
+
+{% if editable %}
+<div class="tab-panel no-print" id="tab-edit">
+  <form class="card" method="post" action="/admin/invoices/{{ invoice.id }}/items">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    {% include "admin/invoices_items_rows.html" %}
+    <div class="card-footer"><button class="btn btn-primary">Enregistrer les lignes</button></div>
+  </form>
+</div>
+{% endif %}
+
+<div class="tab-panel no-print" id="tab-actions">
+  <div class="grid grid-2">
+    <form class="card" method="post" action="/admin/invoices/{{ invoice.id }}/meta">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="card-header"><h3>Informations</h3></div>
+      <div class="form-grid">
+        <div class="field"><label>Échéance</label><input type="date" name="due_date" value="{{ invoice.due_date }}" required></div>
+        <div class="field"><label>Taux de TVA (%)</label><input name="tax_rate" value="{{ invoice.tax_rate }}" {% if not editable %}disabled{% endif %}></div>
+        <div class="field full"><label>Notes</label><textarea name="notes" style="min-height:70px">{{ invoice.notes }}</textarea></div>
+      </div>
+      {% if invoice.status == "draft" %}<label class="check"><input type="checkbox" name="publish" value="1"> Publier (statut « impayée ») et envoyer au client</label>{% endif %}
+      <div class="card-footer"><button class="btn btn-primary">Enregistrer</button></div>
+    </form>
+
+    {% if invoice.status == "unpaid" or invoice.status == "draft" %}
+    <form class="card" method="post" action="/admin/invoices/{{ invoice.id }}/mark-paid">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="card-header"><h3>Enregistrer un paiement</h3><span class="muted small">Reste dû : {{ balance | money(symbol=currency) }}</span></div>
+      <div class="form-grid">
+        <div class="field"><label>Moyen</label>
+          <select name="gateway"><option value="manual">Manuel</option><option value="bank">Virement bancaire</option><option value="stripe">Stripe</option><option value="paypal">PayPal</option></select></div>
+        <div class="field"><label>Montant</label><input name="amount" value="{{ balance }}" inputmode="decimal"></div>
+        <div class="field full"><label>Référence</label><input name="reference" placeholder="Référence du virement, ID de transaction…"><div class="help">Une référence ne peut être enregistrée qu'une fois par moyen de paiement.</div></div>
+        <div class="field full"><label>Note interne</label><input name="note"></div>
+      </div>
+      <div class="card-footer"><button class="btn btn-success" data-confirm="Enregistrer ce paiement ? Les services seront activés / prolongés si la facture est soldée.">Marquer payée</button></div>
+    </form>
+    {% endif %}
+
+    {% if refundable %}
+    <form class="card" method="post" action="/admin/invoices/{{ invoice.id }}/refund">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="card-header"><h3>Rembourser</h3><span class="muted small">Encaissé : {{ paid | money(symbol=currency) }}</span></div>
+      <div class="field"><label>Montant</label><input name="amount" value="{{ paid }}" inputmode="decimal"></div>
+      <div class="field"><label>Motif</label><input name="reason"></div>
+      <label class="check"><input type="checkbox" name="to_credit" value="1"> Reverser le montant sur le crédit du client</label>
+      <p class="help muted small mt-1">Sans cette option, le remboursement est seulement enregistré : effectuez-le aussi auprès de la passerelle (Stripe, PayPal, banque).</p>
+      <div class="card-footer"><button class="btn btn-warning" data-confirm="Confirmer le remboursement ?">Rembourser</button></div>
+    </form>
+    {% endif %}
+
+    {% if invoice.status == "unpaid" or invoice.status == "draft" %}
+    <form class="card" method="post" action="/admin/invoices/{{ invoice.id }}/cancel">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="card-header"><h3>Annuler la facture</h3></div>
+      <p class="muted">La facture ne sera plus payable et n'entraînera plus de relance ni de suspension.</p>
+      <div class="card-footer"><button class="btn btn-danger" data-confirm="Annuler définitivement cette facture ?">Annuler la facture</button></div>
+    </form>
+    {% endif %}
+  </div>
+  {% if reminders %}
+  <div class="card mt-2"><div class="card-header"><h3>Relances envoyées</h3></div>
+    <ul class="mb-0">{% for r in reminders %}<li>{% if r.kind == "before" %}Avant échéance{% elif r.kind == "due" %}Jour de l'échéance{% else %}Retard{% endif %} — {{ r.sent_at | date_fr(time=true) }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+</div>
+
+<div class="tab-panel no-print" id="tab-history">
+  <div class="card card-flush">
+    {% if transactions | length == 0 %}<div class="empty">Aucune transaction.</div>{% else %}
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>#</th><th>Date</th><th>Moyen</th><th>Référence</th><th class="right">Montant</th><th>Statut</th></tr></thead>
+      <tbody>{% for t in transactions %}
+        <tr><td class="muted">{{ t.id }}</td><td>{{ t.date | date_fr(time=true) }}</td><td>{{ t.gateway }}</td><td class="mono small">{{ t.reference | default(value="—") }}</td><td class="right">{{ t.amount | money(symbol=currency) }}</td><td><span class="badge badge-{{ t.status | status_class }}">{{ t.status | status_label }}</span></td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% endif %}
+  </div>
+</div>
+{% endblock content %}

@@ -1,0 +1,34 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Catégories{% endblock title %}
+{% block page_title %}Catalogue{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Catégories</h1><p>Regroupent les produits sur la boutique.</p></div>
+  <div class="row"><a class="btn" href="/admin/products">Produits</a><a class="btn btn-primary" href="/admin/categories/new">+ Nouvelle catégorie</a></div>
+</div>
+<div class="card card-flush">
+  {% if categories | length == 0 %}<div class="empty">Aucune catégorie. <a href="/admin/categories/new">Créer la première</a>.</div>{% else %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Ordre</th><th>Nom</th><th>Slug</th><th>Produits</th><th>Visibilité</th><th></th></tr></thead>
+    <tbody>
+    {% for c in categories %}
+      <tr>
+        <td class="muted">{{ c.sort }}</td>
+        <td>{% if c.icon %}<span>{{ c.icon }}</span> {% endif %}<a href="/admin/categories/{{ c.id }}"><strong>{{ c.name }}</strong></a>{% if c.description %}<div class="muted small">{{ c.description | striptags | truncate(length=90) }}</div>{% endif %}</td>
+        <td class="mono small">/{{ c.slug }}</td>
+        <td><a href="/admin/products?category={{ c.id }}">{{ c.products }}</a></td>
+        <td>{% if c.visible %}<span class="badge badge-success">Visible</span>{% else %}<span class="badge">Masquée</span>{% endif %}</td>
+        <td class="actions">
+          <a class="btn btn-sm" href="/admin/products/new?category={{ c.id }}">+ Produit</a>
+          <a class="btn btn-sm" href="/admin/categories/{{ c.id }}">Modifier</a>
+          <form method="post" action="/admin/categories/{{ c.id }}/delete" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}">
+            <button class="btn btn-sm btn-ghost text-danger" data-confirm="Supprimer la catégorie « {{ c.name }} » ? Ses {{ c.products }} produit(s) resteront, sans catégorie.">Supprimer</button></form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</div>
+{% if orphans > 0 %}<p class="muted small mt-2"><a href="/admin/products?category=none">{{ orphans }} produit(s) sans catégorie</a></p>{% endif %}
+{% endblock content %}

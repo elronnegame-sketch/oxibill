@@ -1,0 +1,240 @@
+{% extends "layouts/admin.html" %}
+{% import "admin/partials/fields.html" as fields %}
+{% block title %}{% if is_new %}Nouveau produit{% else %}{{ p.name }}{% endif %}{% endblock title %}
+{% block page_title %}Catalogue{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>{% if is_new %}Nouveau produit{% else %}{{ p.name }}{% endif %}</h1>
+    {% if not is_new %}<p>{{ services_count }} service(s) actif(s) · <a href="/admin/services?product={{ p.id }}">voir les services</a></p>{% endif %}
+  </div>
+  <div class="row">
+    <a class="btn btn-ghost" href="/admin/products">← Produits</a>
+    {% if not is_new %}
+    <form method="post" action="/admin/products/{{ p.id }}/duplicate" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn">Dupliquer</button></form>
+    {% endif %}
+  </div>
+</div>
+
+<form method="post" action="{% if is_new %}/admin/products{% else %}/admin/products/{{ p.id }}{% endif %}" id="product-form">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <input type="hidden" name="_tab" value="" id="current-tab">
+  <div class="tabs" data-tabs>
+    <button data-tab="general">Général</button>
+    <button data-tab="pricing">Tarifs</button>
+    <button data-tab="module">Module</button>
+    <button data-tab="network">Réseau</button>
+    <button data-tab="options">Options configurables</button>
+  </div>
+
+  <div class="tab-panel card" id="tab-general">
+    <div class="form-grid">
+      <div class="field"><label for="name">Nom <span class="text-danger">*</span></label><input id="name" name="name" value="{{ p.name }}" required></div>
+      <div class="field"><label for="slug">Slug</label><input id="slug" name="slug" value="{{ p.slug }}" placeholder="généré depuis le nom"></div>
+      <div class="field"><label for="category_id">Catégorie</label>
+        <select id="category_id" name="category_id"><option value="">— Aucune —</option>
+          {% for c in categories %}<option value="{{ c.id }}" {% if p.category_id == c.id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+        </select></div>
+      <div class="field"><label for="sort">Ordre d'affichage</label><input id="sort" type="number" name="sort" value="{{ p.sort }}"></div>
+      <div class="field full"><label for="description">Description (HTML autorisé)</label><textarea id="description" name="description" rows="6">{{ p.description }}</textarea></div>
+      <div class="field full"><label for="features">Points forts (un par ligne)</label><textarea id="features" name="features" rows="6" placeholder="2 vCPU&#10;4 Go de RAM&#10;80 Go NVMe">{{ p.features_text }}</textarea><div class="help">Affichés en liste à puces sur la boutique.</div></div>
+      <div class="field"><label for="stock">Stock</label><input id="stock" type="number" min="0" name="stock" value="{% if p.stock is number %}{{ p.stock }}{% endif %}" placeholder="Illimité"><div class="help">Vide = illimité. Décrémenté à chaque commande.</div></div>
+      <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" name="visible" value="1" {% if p.visible %}checked{% endif %}> Visible sur la boutique</label></div>
+    </div>
+  </div>
+
+  <div class="tab-panel card" id="tab-pricing">
+    <p class="muted">Laissez un cycle vide pour le désactiver. Prix hors taxes, en {{ site.currency | default(value="EUR") }}.</p>
+    <div class="form-grid">
+      {% for cy in cycles %}
+      <div class="field"><label for="price_{{ cy.0 }}">{{ cy.1 }}</label>
+        <input id="price_{{ cy.0 }}" name="price_{{ cy.0 }}" inputmode="decimal" value="{{ prices | get(key=cy.0, default='') }}" placeholder="Désactivé"></div>
+      {% endfor %}
+      <div class="field"><label for="setup_fee">Frais d'installation</label><input id="setup_fee" name="setup_fee" inputmode="decimal" value="{{ p.setup_fee }}"><div class="help">Facturés une seule fois à la commande.</div></div>
+    </div>
+  </div>
+
+  <div class="tab-panel card" id="tab-module">
+    <div class="form-grid">
+      <div class="field"><label for="module">Module de provisioning</label>
+        <select id="module" name="module" data-module-select>
+          <option value="none" {% if p.module == "none" %}selected{% endif %}>Aucun (service manuel)</option>
+          {% for m in modules %}<option value="{{ m.key }}" {% if p.module == m.key %}selected{% endif %}>{{ m.label }}</option>{% endfor %}
+        </select></div>
+      <div class="field" data-module-any><label for="server_id">Serveur</label>
+        <select id="server_id" name="server_id">
+          <option value="">— Automatique (premier serveur actif du type) —</option>
+          {% for s in servers %}<option value="{{ s.id }}" data-kind="{{ s.kind }}" {% if p.server_id == s.id %}selected{% endif %}>{{ s.name }}{% if not s.active %} (désactivé){% endif %}</option>{% endfor %}
+        </select></div>
+      <div class="field full" data-module-any><label class="check"><input type="checkbox" name="allow_template_choice" value="1" {% if p.allow_template_choice %}checked{% endif %}> Le client choisit son système / egg à la commande</label></div>
+    </div>
+    {% for m in modules %}
+    <div data-module-only="{{ m.key }}">
+      {% if m.fields | length > 0 %}
+      <h3 class="mt-2">Paramètres {{ m.label }}</h3>
+      <div class="form-grid">
+        {% for it in m.fields %}{{ fields::field(f=it.field, name="mc__" ~ m.key ~ "__" ~ it.field.key, value=it.value, is_set=it.is_set) }}{% endfor %}
+      </div>
+      {% else %}<p class="muted mt-2">Ce module n'a pas de paramètre produit.</p>{% endif %}
+    </div>
+    {% endfor %}
+    <p class="muted" data-module-only="none">Aucun provisioning automatique : le service sera activé manuellement depuis l'administration.</p>
+  </div>
+
+  <div class="tab-panel card" id="tab-network">
+    <p class="muted">Adresses attribuées automatiquement depuis les pools à la création du service (modules VPS).</p>
+    <div class="form-grid">
+      <div class="field"><label for="ip_pool_id">Pool IPv4</label>
+        <select id="ip_pool_id" name="ip_pool_id"><option value="">— Aucun —</option>
+          {% for pl in pools %}{% if pl.family == 4 %}<option value="{{ pl.id }}" {% if p.ip_pool_id == pl.id %}selected{% endif %}>{{ pl.name }} ({{ pl.cidr }})</option>{% endif %}{% endfor %}
+        </select></div>
+      <div class="field"><label for="ipv4_count">Nombre d'IPv4</label><input id="ipv4_count" type="number" min="0" max="256" name="ipv4_count" value="{{ p.ipv4_count }}"></div>
+      <div class="field"><label for="ip_pool6_id">Pool IPv6</label>
+        <select id="ip_pool6_id" name="ip_pool6_id"><option value="">— Aucun —</option>
+          {% for pl in pools %}{% if pl.family == 6 %}<option value="{{ pl.id }}" {% if p.ip_pool6_id == pl.id %}selected{% endif %}>{{ pl.name }} ({{ pl.cidr }})</option>{% endif %}{% endfor %}
+        </select></div>
+      <div class="field"><label for="ipv6_count">Nombre d'IPv6</label><input id="ipv6_count" type="number" min="0" max="256" name="ipv6_count" value="{{ p.ipv6_count }}"></div>
+    </div>
+    {% if pools | length == 0 %}<div class="alert alert-info">Aucun pool d'IP. <a href="/admin/ip-pools">Créer un pool</a>.</div>{% endif %}
+  </div>
+
+  <div class="tab-panel" id="tab-options">
+    <div class="alert alert-info">Les options sont proposées au client à la commande. Leur <strong>clé</strong> est fusionnée dans la configuration du module (ex. <code>memory</code>, <code>cores</code>, <code>disk</code>, <code>extra_ipv4</code>) et écrase la valeur du produit. Prix mensuels, ramenés au cycle choisi.</div>
+    <div id="options-list" class="stack">
+      {% for o in options %}
+      <div class="card option-row">
+        <input type="hidden" name="opt_id" value="{{ o.id }}">
+        <input type="hidden" name="opt_choices" value="{{ o.choices | json_encode }}" data-choices-json>
+        <div class="row-between mb-2"><strong data-opt-title>{{ o.name }}</strong>
+          <div class="row"><button type="button" class="btn btn-sm btn-ghost" data-opt-up title="Monter">↑</button><button type="button" class="btn btn-sm btn-ghost" data-opt-down title="Descendre">↓</button><button type="button" class="btn btn-sm btn-ghost text-danger" data-opt-remove>Retirer</button></div></div>
+        <div class="grid grid-4">
+          <div class="field"><label>Nom</label><input name="opt_name" value="{{ o.name }}" data-opt-name></div>
+          <div class="field"><label>Clé</label><input name="opt_key" value="{{ o.key }}" class="mono" pattern="[A-Za-z0-9_]*"></div>
+          <div class="field"><label>Type</label><select name="opt_kind" data-opt-kind>{% for k in option_kinds %}<option value="{{ k.0 }}" {% if o.kind == k.0 %}selected{% endif %}>{{ k.1 }}</option>{% endfor %}</select></div>
+          <div class="field"><label>Requis</label><select name="opt_required"><option value="0">Non</option><option value="1" {% if o.required %}selected{% endif %}>Oui</option></select></div>
+          <div class="field" data-for-kinds="number checkbox"><label>Prix unitaire / mois</label><input name="opt_unit_price" value="{{ o.unit_price }}" inputmode="decimal"></div>
+          <div class="field" data-for-kinds="number"><label>Minimum</label><input name="opt_min" type="number" value="{% if o.min_value is number %}{{ o.min_value }}{% endif %}"></div>
+          <div class="field" data-for-kinds="number"><label>Maximum</label><input name="opt_max" type="number" value="{% if o.max_value is number %}{{ o.max_value }}{% endif %}"></div>
+        </div>
+        <div data-for-kinds="select">
+          <table class="table"><thead><tr><th>Libellé</th><th>Valeur</th><th>Prix / mois</th><th></th></tr></thead>
+            <tbody data-choices>
+            {% for ch in o.choices %}<tr><td><input data-c="label" value="{{ ch.label }}"></td><td><input data-c="value" class="mono" value="{{ ch.value }}"></td><td><input data-c="price" inputmode="decimal" value="{{ ch.price }}"></td><td class="actions"><button type="button" class="btn btn-sm btn-ghost" data-choice-remove>×</button></td></tr>{% endfor %}
+            </tbody></table>
+          <button type="button" class="btn btn-sm mt-1" data-choice-add>+ Ajouter un choix</button>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    <p class="empty" id="options-empty" {% if options | length > 0 %}hidden{% endif %}>Aucune option configurable.</p>
+    <button type="button" class="btn mt-2" id="option-add">+ Ajouter une option</button>
+  </div>
+
+  <div class="card mt-2 row-between">
+    <span class="muted small">Toutes les sections sont enregistrées ensemble.</span>
+    <div class="row"><a class="btn btn-ghost" href="/admin/products">Annuler</a><button class="btn btn-primary">{% if is_new %}Créer le produit{% else %}Enregistrer{% endif %}</button></div>
+  </div>
+</form>
+
+{% if not is_new %}
+<div class="card mt-2" style="border-color:var(--danger)">
+  <div class="row-between">
+    <div><strong class="text-danger">Supprimer ce produit</strong><div class="muted small">Refusé si des services actifs l'utilisent. Pour arrêter la vente, décochez plutôt « Visible ».</div></div>
+    <form method="post" action="/admin/products/{{ p.id }}/delete" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button class="btn btn-danger" data-confirm="Supprimer définitivement « {{ p.name }} » ?">Supprimer</button></form>
+  </div>
+</div>
+{% endif %}
+
+<template id="option-tpl">
+  <div class="card option-row">
+    <input type="hidden" name="opt_id" value="">
+    <input type="hidden" name="opt_choices" value="[]" data-choices-json>
+    <div class="row-between mb-2"><strong data-opt-title>Nouvelle option</strong>
+      <div class="row"><button type="button" class="btn btn-sm btn-ghost" data-opt-up>↑</button><button type="button" class="btn btn-sm btn-ghost" data-opt-down>↓</button><button type="button" class="btn btn-sm btn-ghost text-danger" data-opt-remove>Retirer</button></div></div>
+    <div class="grid grid-4">
+      <div class="field"><label>Nom</label><input name="opt_name" value="" data-opt-name placeholder="Mémoire supplémentaire"></div>
+      <div class="field"><label>Clé</label><input name="opt_key" value="" class="mono" pattern="[A-Za-z0-9_]*" placeholder="memory"></div>
+      <div class="field"><label>Type</label><select name="opt_kind" data-opt-kind>{% for k in option_kinds %}<option value="{{ k.0 }}">{{ k.1 }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Requis</label><select name="opt_required"><option value="0">Non</option><option value="1">Oui</option></select></div>
+      <div class="field" data-for-kinds="number checkbox"><label>Prix unitaire / mois</label><input name="opt_unit_price" value="0.00" inputmode="decimal"></div>
+      <div class="field" data-for-kinds="number"><label>Minimum</label><input name="opt_min" type="number" value=""></div>
+      <div class="field" data-for-kinds="number"><label>Maximum</label><input name="opt_max" type="number" value=""></div>
+    </div>
+    <div data-for-kinds="select">
+      <table class="table"><thead><tr><th>Libellé</th><th>Valeur</th><th>Prix / mois</th><th></th></tr></thead><tbody data-choices></tbody></table>
+      <button type="button" class="btn btn-sm mt-1" data-choice-add>+ Ajouter un choix</button>
+    </div>
+  </div>
+</template>
+{% endblock content %}
+
+{% block scripts %}
+<script>
+(function () {
+  const form = document.getElementById('product-form');
+  // Module : affiche les paramètres du module choisi et filtre les serveurs par type.
+  const modSel = form.querySelector('[data-module-select]');
+  const srv = document.getElementById('server_id');
+  const applyModule = () => {
+    const m = modSel.value;
+    form.querySelectorAll('[data-module-only]').forEach(el => el.hidden = el.dataset.moduleOnly !== m);
+    form.querySelectorAll('[data-module-any]').forEach(el => el.hidden = m === 'none');
+    Array.from(srv.options).forEach(o => { if (o.dataset.kind) o.hidden = o.dataset.kind !== m; });
+    const cur = srv.options[srv.selectedIndex];
+    if (cur && cur.dataset.kind && cur.dataset.kind !== m) srv.value = '';
+  };
+  modSel.addEventListener('change', applyModule); applyModule();
+
+  // Options configurables
+  const list = document.getElementById('options-list');
+  const empty = document.getElementById('options-empty');
+  const choiceRow = (c) => {
+    const tr = document.createElement('tr');
+    ['label', 'value', 'price'].forEach(k => {
+      const td = document.createElement('td'); const i = document.createElement('input');
+      i.dataset.c = k; i.value = (c && c[k]) || (k === 'price' ? '0.00' : '');
+      if (k === 'value') i.className = 'mono'; if (k === 'price') i.inputMode = 'decimal';
+      td.appendChild(i); tr.appendChild(td);
+    });
+    const td = document.createElement('td'); td.className = 'actions';
+    td.innerHTML = '<button type="button" class="btn btn-sm btn-ghost" data-choice-remove>×</button>'; tr.appendChild(td);
+    return tr;
+  };
+  const applyKind = (row) => {
+    const k = row.querySelector('[data-opt-kind]').value;
+    row.querySelectorAll('[data-for-kinds]').forEach(el => el.hidden = !el.dataset.forKinds.split(' ').includes(k));
+  };
+  const refresh = () => { empty.hidden = list.children.length > 0; };
+  list.querySelectorAll('.option-row').forEach(applyKind);
+  document.getElementById('option-add').addEventListener('click', () => {
+    const row = document.getElementById('option-tpl').content.firstElementChild.cloneNode(true);
+    list.appendChild(row); row.querySelector('[data-choices]').appendChild(choiceRow()); applyKind(row); refresh();
+    row.querySelector('[data-opt-name]').focus();
+  });
+  list.addEventListener('click', (e) => {
+    const row = e.target.closest('.option-row'); if (!row) return;
+    if (e.target.closest('[data-opt-remove]')) { if (confirm('Retirer cette option ?')) { row.remove(); refresh(); } }
+    else if (e.target.closest('[data-opt-up]') && row.previousElementSibling) list.insertBefore(row, row.previousElementSibling);
+    else if (e.target.closest('[data-opt-down]') && row.nextElementSibling) list.insertBefore(row.nextElementSibling, row);
+    else if (e.target.closest('[data-choice-add]')) row.querySelector('[data-choices]').appendChild(choiceRow());
+    else if (e.target.closest('[data-choice-remove]')) e.target.closest('tr').remove();
+  });
+  list.addEventListener('change', (e) => { if (e.target.matches('[data-opt-kind]')) applyKind(e.target.closest('.option-row')); });
+  list.addEventListener('input', (e) => { if (e.target.matches('[data-opt-name]')) e.target.closest('.option-row').querySelector('[data-opt-title]').textContent = e.target.value || 'Nouvelle option'; });
+
+  form.addEventListener('submit', () => {
+    list.querySelectorAll('.option-row').forEach(row => {
+      const choices = Array.from(row.querySelectorAll('[data-choices] tr')).map(tr => ({
+        label: tr.querySelector('[data-c=label]').value.trim(),
+        value: tr.querySelector('[data-c=value]').value.trim(),
+        price: tr.querySelector('[data-c=price]').value.trim(),
+      })).filter(c => c.label || c.value);
+      row.querySelector('[data-choices-json]').value = JSON.stringify(choices);
+    });
+    const active = document.querySelector('[data-tabs] [data-tab].active');
+    document.getElementById('current-tab').value = active ? active.dataset.tab : '';
+  });
+})();
+</script>
+{% endblock scripts %}

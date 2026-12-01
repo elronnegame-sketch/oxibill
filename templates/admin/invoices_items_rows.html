@@ -1,0 +1,38 @@
+{# Éditeur de lignes de facture. Variables : items (optionnel), kinds, services #}
+<div class="table-wrap">
+  <table class="table" id="items-table">
+    <thead><tr><th style="width:150px">Type</th><th>Description</th><th style="width:180px">Service</th><th style="width:140px">Période (début / fin)</th><th style="width:120px" class="right">Montant HT</th><th></th></tr></thead>
+    <tbody>
+    {% for it in items | default(value=[]) %}
+      <tr>
+        <td><input type="hidden" name="item_id" value="{{ it.id }}"><select name="kind">{% for k in kinds %}<option value="{{ k.value }}" {% if k.value == it.kind %}selected{% endif %}>{{ k.label }}</option>{% endfor %}</select></td>
+        <td><input name="description" value="{{ it.description }}"></td>
+        <td><select name="service_id"><option value="">—</option>{% for s in services %}<option value="{{ s.id }}" {% if it.service_id == s.id %}selected{% endif %}>#{{ s.id }} {{ s.label }}{% if s.hostname %} ({{ s.hostname }}){% endif %}</option>{% endfor %}</select></td>
+        <td><input type="date" name="period_start" value="{{ it.period_start | default(value='') }}"><input type="date" name="period_end" value="{{ it.period_end | default(value='') }}" class="mt-1"></td>
+        <td><input name="amount" value="{{ it.amount }}" inputmode="decimal" class="right"></td>
+        <td class="actions"><button type="button" class="btn btn-ghost btn-sm" data-del-row title="Supprimer la ligne">✕</button></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<template id="item-row">
+  <tr>
+    <td><input type="hidden" name="item_id" value=""><select name="kind">{% for k in kinds %}<option value="{{ k.value }}" {% if k.value == "other" %}selected{% endif %}>{{ k.label }}</option>{% endfor %}</select></td>
+    <td><input name="description" placeholder="Description"></td>
+    <td><select name="service_id"><option value="">—</option>{% for s in services %}<option value="{{ s.id }}">#{{ s.id }} {{ s.label }}{% if s.hostname %} ({{ s.hostname }}){% endif %}</option>{% endfor %}</select></td>
+    <td><input type="date" name="period_start"><input type="date" name="period_end" class="mt-1"></td>
+    <td><input name="amount" placeholder="0,00" inputmode="decimal" class="right"></td>
+    <td class="actions"><button type="button" class="btn btn-ghost btn-sm" data-del-row title="Supprimer la ligne">✕</button></td>
+  </tr>
+</template>
+<div class="row mt-1"><button type="button" class="btn btn-sm" id="add-item">+ Ajouter une ligne</button><span class="muted small">Montants négatifs pour une remise. Une ligne vide est ignorée.</span></div>
+<script>
+(function(){
+  const tb = document.querySelector('#items-table tbody'), tpl = document.getElementById('item-row');
+  const add = () => tb.appendChild(tpl.content.cloneNode(true));
+  document.getElementById('add-item').addEventListener('click', add);
+  tb.addEventListener('click', e => { const b = e.target.closest('[data-del-row]'); if (b) b.closest('tr').remove(); });
+  if (!tb.children.length) { add(); add(); }
+})();
+</script>

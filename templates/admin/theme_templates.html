@@ -1,0 +1,44 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Éditeur de templates{% endblock title %}
+{% block page_title %}Éditeur de templates{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Templates</h1><p>Thème actif : <strong>{{ active_theme }}</strong> · {{ overrides_count }} template(s) modifié(s). Les modifications sont enregistrées dans <code>themes/_overrides/</code> et priment sur le thème.</p></div>
+  <div class="row"><a class="btn" href="/admin/theme">← Thème</a></div>
+</div>
+<div class="card mb-2">
+  <input type="search" id="tpl-filter" placeholder="Filtrer les templates (ex. site/home, client/)…" aria-label="Filtrer les templates">
+</div>
+<div class="grid grid-auto tpl-groups">
+  {% for g in groups %}
+  <div class="card card-flush tpl-group">
+    <div class="card-header"><h3>{{ g.folder }}/</h3><span class="badge">{{ g.templates | length }}</span></div>
+    <ul class="tpl-list">
+      {% for tpl in g.templates %}
+      <li data-tpl="{{ tpl.path }}">
+        <a href="/admin/theme/templates/edit?path={{ tpl.path | urlencode }}" class="mono">{{ tpl.path }}</a>
+        {% if tpl.source == "override" %}<span class="badge badge-warning">Modifié</span>{% elif tpl.source == "theme" %}<span class="badge badge-info">Thème</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% else %}
+  <div class="card"><div class="empty">Aucun template chargé.</div></div>
+  {% endfor %}
+</div>
+{% endblock content %}
+{% block scripts %}
+<script>
+(function () {
+  var q = document.getElementById('tpl-filter');
+  q.addEventListener('input', function () {
+    var v = q.value.trim().toLowerCase();
+    document.querySelectorAll('.tpl-group').forEach(function (g) {
+      var any = false;
+      g.querySelectorAll('[data-tpl]').forEach(function (li) { var ok = li.dataset.tpl.toLowerCase().indexOf(v) !== -1; li.hidden = !ok; any = any || ok; });
+      g.hidden = !any;
+    });
+  });
+})();
+</script>
+{% endblock scripts %}

@@ -1,0 +1,23 @@
+{% extends "layouts/site.html" %}
+{% block title %}Boutique{% endblock title %}
+{% block content %}
+<section class="page-hero"><div class="container"><h1>Boutique</h1><p class="muted">Choisissez l'offre qui vous convient.</p>
+{% if categories | length > 1 %}<nav class="chip-nav" aria-label="Catégories">{% for c in categories %}<a class="chip" href="#cat-{{ c.category.slug }}">{{ c.category.name }}</a>{% endfor %}</nav>{% endif %}
+</div></section>
+<div class="container section">
+  {% for c in categories %}
+  <section class="cat-section" id="cat-{{ c.category.slug }}">
+    <div class="cat-head">
+      <div><h2>{% if c.category.icon %}<span class="cat-icon">{{ c.category.icon }}</span>{% endif %}<a href="/store/{{ c.category.slug }}">{{ c.category.name }}</a></h2>
+      {% if c.category.description %}<p class="muted">{{ c.category.description }}</p>{% endif %}</div>
+    </div>
+    {% if c.products | length > 0 %}
+    <div class="grid grid-auto">{% for p in c.products %}{% include "partials/product_card.html" %}{% endfor %}</div>
+    {% else %}<p class="muted">Aucun produit dans cette catégorie pour le moment.</p>{% endif %}
+  </section>
+  {% else %}
+  {% set empty_icon = "◫" %}{% set empty_title = "Aucune offre disponible" %}{% set empty_text = "Revenez bientôt, notre catalogue est en préparation." %}
+  <div class="card">{% include "partials/empty.html" %}</div>
+  {% endfor %}
+</div>
+{% endblock content %}

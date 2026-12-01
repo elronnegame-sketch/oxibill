@@ -1,0 +1,141 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Paramètres{% endblock title %}
+{% block page_title %}Paramètres{% endblock page_title %}
+{% block content %}
+<div class="page-header"><div><h1>Paramètres</h1><p>Configuration générale de {{ g.site_name }}.</p></div></div>
+<div class="tabs" data-tabs>
+  <button data-tab="general">Général</button>
+  <button data-tab="payments">Paiements</button>
+  <button data-tab="mail">E-mail</button>
+  <button data-tab="system">Informations système</button>
+</div>
+
+<div class="tab-panel" id="tab-general">
+<form method="post" action="/admin/settings/general" class="card" style="max-width:900px">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <h3>Site & société</h3>
+  <div class="form-grid">
+    <div class="field"><label for="site_name">Nom du site</label><input id="site_name" name="site_name" value="{{ g.site_name }}" required></div>
+    <div class="field"><label for="site_url">URL du site</label><input id="site_url" type="url" name="site_url" value="{{ g.site_url }}" required><div class="help">Utilisée dans les e-mails. Doit correspondre à APP_URL.</div></div>
+    <div class="field"><label for="company_name">Raison sociale</label><input id="company_name" name="company_name" value="{{ g.company_name }}"></div>
+    <div class="field"><label for="support_email">E-mail du support</label><input id="support_email" type="email" name="support_email" value="{{ g.support_email }}"></div>
+    <div class="field"><label for="company_vat">N° de TVA intracommunautaire</label><input id="company_vat" name="company_vat" value="{{ g.company_vat }}"></div>
+    <div class="field"><label for="company_siret">SIRET</label><input id="company_siret" name="company_siret" value="{{ g.company_siret }}"><div class="help">Affichés sur les factures.</div></div>
+    <div class="field full"><label for="company_address">Adresse (pied de facture)</label><textarea id="company_address" name="company_address" rows="3">{{ g.company_address }}</textarea></div>
+    <div class="field"><label for="default_language">Langue par défaut</label><select id="default_language" name="default_language"><option value="fr" {% if g.default_language == "fr" %}selected{% endif %}>Français</option><option value="en" {% if g.default_language == "en" %}selected{% endif %}>Anglais</option></select></div>
+  </div>
+  <h3 class="mt-2">Facturation</h3>
+  <div class="form-grid">
+    <div class="field"><label for="currency">Devise (ISO)</label><input id="currency" name="currency" value="{{ g.currency }}" maxlength="3" style="text-transform:uppercase"></div>
+    <div class="field"><label for="currency_symbol">Symbole</label><input id="currency_symbol" name="currency_symbol" value="{{ g.currency_symbol }}"></div>
+    <div class="field"><label for="tax_rate">Taux de TVA (%)</label><input id="tax_rate" name="tax_rate" inputmode="decimal" value="{{ g.tax_rate }}"></div>
+    <div class="field"><label for="invoice_prefix">Préfixe des factures</label><input id="invoice_prefix" name="invoice_prefix" value="{{ g.invoice_prefix }}"></div>
+    <div class="field"><label for="invoice_days_before">Factures de renouvellement (jours avant l'échéance)</label><input id="invoice_days_before" type="number" min="0" max="90" name="invoice_days_before" value="{{ g.invoice_days_before }}"></div>
+    <div class="field"><label for="suspend_after_days">Suspension après (jours de retard)</label><input id="suspend_after_days" type="number" min="0" max="365" name="suspend_after_days" value="{{ g.suspend_after_days }}"></div>
+    <div class="field"><label for="terminate_after_days">Résiliation après (jours de retard)</label><input id="terminate_after_days" type="number" min="0" max="365" name="terminate_after_days" value="{{ g.terminate_after_days }}"></div>
+  </div>
+  <h3 class="mt-2">Accès</h3>
+  <label class="check"><input type="checkbox" name="allow_registration" value="1" {% if g.allow_registration %}checked{% endif %}> Autoriser l'inscription de nouveaux clients</label>
+  <label class="check mt-1"><input type="checkbox" name="maintenance" value="1" {% if g.maintenance %}checked{% endif %}> Mode maintenance (site public fermé, administration accessible)</label>
+  <div class="card-footer"><button class="btn btn-primary">Enregistrer</button></div>
+</form>
+</div>
+
+<div class="tab-panel" id="tab-payments">
+<form method="post" action="/admin/settings/payments" class="stack" style="max-width:900px">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <div class="card">
+    <div class="card-header"><h3>Stripe</h3><label class="check"><input type="checkbox" name="stripe_enabled" value="1" {% if pay.stripe.enabled %}checked{% endif %}> Activé</label></div>
+    <div class="form-grid">
+      <div class="field"><label for="stripe_publishable_key">Clé publiable (pk_…)</label><input id="stripe_publishable_key" name="stripe_publishable_key" value="{{ pay.stripe.publishable_key }}" class="mono"></div>
+      <div class="field"><label for="stripe_secret_key">Clé secrète (sk_… ou rk_…)</label><input id="stripe_secret_key" type="password" name="stripe_secret_key" autocomplete="new-password" placeholder="{% if pay.stripe.has_secret_key %}•••••••• enregistrée — vide = inchangée{% endif %}"></div>
+      <div class="field"><label for="stripe_webhook_secret">Secret de signature du webhook (whsec_…)</label><input id="stripe_webhook_secret" type="password" name="stripe_webhook_secret" autocomplete="new-password" placeholder="{% if pay.stripe.has_webhook_secret %}•••••••• enregistré — vide = inchangé{% endif %}"></div>
+      <div class="field"><label>URL du webhook</label><input readonly class="mono" value="{{ sys.stripe_webhook }}" data-copy="{{ sys.stripe_webhook }}"><div class="help">Événements : <code>checkout.session.completed</code>, <code>checkout.session.async_payment_succeeded</code>.</div></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header"><h3>PayPal</h3><label class="check"><input type="checkbox" name="paypal_enabled" value="1" {% if pay.paypal.enabled %}checked{% endif %}> Activé</label></div>
+    <div class="form-grid">
+      <div class="field"><label for="paypal_client_id">Client ID</label><input id="paypal_client_id" name="paypal_client_id" value="{{ pay.paypal.client_id }}" class="mono"></div>
+      <div class="field"><label for="paypal_client_secret">Secret</label><input id="paypal_client_secret" type="password" name="paypal_client_secret" autocomplete="new-password" placeholder="{% if pay.paypal.has_client_secret %}•••••••• enregistré — vide = inchangé{% endif %}"></div>
+      <div class="field"><label for="paypal_webhook_id">ID du webhook (optionnel)</label><input id="paypal_webhook_id" name="paypal_webhook_id" value="{{ pay.paypal.webhook_id }}" class="mono"><div class="help">URL à déclarer : <span class="mono copy" data-copy="{{ sys.paypal_webhook }}">{{ sys.paypal_webhook }}</span></div></div>
+      <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" name="paypal_sandbox" value="1" {% if pay.paypal.sandbox %}checked{% endif %}> Mode bac à sable (sandbox)</label></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header"><h3>Virement bancaire</h3><label class="check"><input type="checkbox" name="bank_enabled" value="1" {% if pay.bank.enabled %}checked{% endif %}> Activé</label></div>
+    <div class="field"><label for="bank_instructions">Instructions affichées sur la facture (IBAN, BIC, référence…)</label><textarea id="bank_instructions" name="bank_instructions" rows="4">{{ pay.bank.instructions }}</textarea></div>
+  </div>
+  <div class="card">
+    <div class="card-header"><h3>Crédit du compte</h3><label class="check"><input type="checkbox" name="credit_enabled" value="1" {% if pay.credit.enabled %}checked{% endif %}> Activé</label></div>
+    <div class="form-grid">
+      <div class="field"><label for="credit_min">Ajout minimum</label><input id="credit_min" name="credit_min" inputmode="decimal" value="{{ pay.credit.min }}" placeholder="5.00"></div>
+      <div class="field"><label for="credit_max">Ajout maximum</label><input id="credit_max" name="credit_max" inputmode="decimal" value="{{ pay.credit.max }}" placeholder="1000.00"></div>
+    </div>
+  </div>
+  <div class="row"><button class="btn btn-primary">Enregistrer les paiements</button></div>
+</form>
+</div>
+
+<div class="tab-panel" id="tab-mail">
+<div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(260px,1fr);align-items:start;max-width:1100px">
+<form method="post" action="/admin/settings/mail" class="card">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <div class="card-header"><h3>Serveur SMTP</h3><label class="check"><input type="checkbox" name="enabled" value="1" {% if mail.enabled %}checked{% endif %}> Envoi activé</label></div>
+  <div class="form-grid">
+    <div class="field"><label for="host">Serveur</label><input id="host" name="host" value="{{ mail.host }}" placeholder="smtp.example.com"></div>
+    <div class="field"><label for="mport">Port</label><input id="mport" type="number" name="port" value="{{ mail.port }}"></div>
+    <div class="field"><label for="tls">Chiffrement</label><select id="tls" name="tls">
+      <option value="starttls" {% if mail.tls == "starttls" %}selected{% endif %}>STARTTLS (587)</option>
+      <option value="tls" {% if mail.tls == "tls" %}selected{% endif %}>TLS implicite (465)</option>
+      <option value="none" {% if mail.tls == "none" %}selected{% endif %}>Aucun (déconseillé)</option></select></div>
+    <div class="field"><label for="musername">Utilisateur</label><input id="musername" name="username" value="{{ mail.username }}" autocomplete="off"></div>
+    <div class="field"><label for="mpassword">Mot de passe</label><input id="mpassword" type="password" name="password" autocomplete="new-password" placeholder="{% if mail.has_password %}•••••••• enregistré — vide = inchangé{% endif %}">
+      {% if mail.has_password %}<label class="check small mt-1"><input type="checkbox" name="clear_password" value="1"> Effacer le mot de passe</label>{% endif %}</div>
+    <div class="field"><label for="from">Adresse d'expédition</label><input id="from" type="email" name="from" value="{{ mail.from }}" required></div>
+    <div class="field"><label for="from_name">Nom d'expéditeur</label><input id="from_name" name="from_name" value="{{ mail.from_name }}"></div>
+  </div>
+  <div class="card-footer"><button class="btn btn-primary">Enregistrer</button></div>
+</form>
+<form method="post" action="/admin/settings/mail/test" class="card">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <div class="card-header"><h3>Tester l'envoi</h3></div>
+  <p class="small muted">Enregistrez d'abord la configuration, puis envoyez un e-mail de test.</p>
+  <div class="field"><label for="to">Destinataire</label><input id="to" type="email" name="to" value="{{ user.email }}"></div>
+  <button class="btn btn-block">Envoyer un e-mail de test</button>
+</form>
+</div>
+</div>
+
+<div class="tab-panel" id="tab-system">
+  {% if sys.default_key %}<div class="alert alert-error"><strong>APP_KEY par défaut :</strong> définissez une clé aléatoire dans le fichier .env (les mots de passe des services sont chiffrés avec).</div>{% endif %}
+  {% if not sys.secure_cookies %}<div class="alert alert-warning">APP_URL n'est pas en HTTPS : les cookies de session ne sont pas marqués « Secure ».</div>{% endif %}
+  <div class="grid grid-2">
+    <div class="card">
+      <div class="card-header"><h3>Application</h3></div>
+      <dl class="kv">
+        <dt>Version</dt><dd>Oxibill {{ sys.version }}</dd>
+        <dt>APP_URL</dt><dd class="mono">{{ sys.app_url }}</dd>
+        <dt>Templates</dt><dd class="mono">{{ sys.templates_dir }}</dd>
+        <dt>Thèmes</dt><dd class="mono">{{ sys.themes_dir }}</dd>
+        <dt>Fichiers envoyés</dt><dd class="mono">{{ sys.uploads_dir }}</dd>
+        <dt>Utilisateurs</dt><dd>{{ sys.users }}</dd>
+        <dt>Services</dt><dd>{{ sys.services }}</dd>
+        <dt>Sessions actives</dt><dd>{{ sys.sessions }}</dd>
+      </dl>
+    </div>
+    <div class="card">
+      <div class="card-header"><h3>Base de données & tâches planifiées</h3></div>
+      <dl class="kv">
+        <dt>PostgreSQL</dt><dd>{{ sys.pg_version }}</dd>
+        <dt>Taille</dt><dd>{{ sys.db_size }}</dd>
+        <dt>Migrations</dt><dd>{{ sys.migrations }} appliquée(s)</dd>
+        <dt>Cron de facturation</dt><dd>{% if sys.cron_running %}<span class="badge badge-info">Passe en cours</span>{% else %}<span class="badge badge-success">En veille</span>{% endif %} <span class="muted small">— passe toutes les 5 minutes</span></dd>
+        <dt>Dernière facture</dt><dd>{% if sys.last_invoice %}{{ sys.last_invoice | date_fr(time=true) }}{% else %}—{% endif %}</dd>
+        <dt>Services en retard</dt><dd>{% if sys.overdue > 0 %}<span class="text-warning">{{ sys.overdue }} actif(s) avec échéance dépassée</span>{% else %}Aucun{% endif %}</dd>
+        <dt>Sessions expirées</dt><dd>{{ sys.expired_sessions }} {% if sys.expired_sessions > 1000 %}<span class="text-warning small">(le nettoyage du cron semble en retard)</span>{% endif %}</dd>
+      </dl>
+    </div>
+  </div>
+</div>
+{% endblock content %}

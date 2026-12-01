@@ -1,0 +1,58 @@
+{% extends "layouts/client.html" %}
+{% block title %}Ticket #{{ ticket.id }}{% endblock title %}
+{% block page_title %}Support{% endblock page_title %}
+{% block head %}
+<style>
+.thread{display:flex;flex-direction:column;gap:14px}
+.msg{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);overflow:hidden}
+.msg-head{display:flex;justify-content:space-between;gap:10px;padding:10px 16px;background:var(--surface-2);border-bottom:1px solid var(--border);font-size:.9em}
+.msg-body{padding:14px 16px;word-wrap:break-word;overflow-wrap:anywhere}
+.msg.staff{border-left:4px solid var(--primary)}
+.msg.client{border-left:4px solid var(--border)}
+</style>
+{% endblock head %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>#{{ ticket.id }} — {{ ticket.subject }}</h1>
+    <p><span class="badge badge-{{ ticket.status | status_class }}">{{ ticket.status | status_label }}</span>
+      · {{ department_labels[ticket.department] | default(value=ticket.department) }}
+      · Priorité {{ priority_labels[ticket.priority] | default(value=ticket.priority) | lower }}
+      · Ouvert le {{ ticket.created_at | date_fr(time=true) }}</p>
+  </div>
+  <div class="row">
+    <a class="btn btn-ghost" href="/client/tickets">← Mes tickets</a>
+    {% if ticket.status == 'closed' %}
+    <form method="post" action="/client/tickets/{{ ticket.id }}/reopen" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn">Rouvrir</button></form>
+    {% else %}
+    <form method="post" action="/client/tickets/{{ ticket.id }}/close" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn" data-confirm="Fermer ce ticket ?">Fermer le ticket</button></form>
+    {% endif %}
+  </div>
+</div>
+
+{% if service %}
+<div class="alert alert-info">Service concerné : <a href="/client/services/{{ service.id }}">#{{ service.id }} · {{ service.product_name }}{% if service.label %} — {{ service.label }}{% endif %}</a></div>
+{% endif %}
+
+<div class="thread">
+  {% for m in messages %}
+  <div class="msg {% if m.is_staff %}staff{% else %}client{% endif %}">
+    <div class="msg-head">
+      <strong>{% if m.is_staff %}{{ m.author }} <span class="badge badge-info">Équipe</span>{% else %}{{ m.author }}{% endif %}</strong>
+      <span class="muted">{{ m.created_at | date_fr(time=true) }}</span>
+    </div>
+    <div class="msg-body">{{ m.body | escape | linebreaksbr | safe }}</div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="card mt-3">
+  <div class="card-header"><h2>Répondre</h2></div>
+  {% if ticket.status == 'closed' %}<p class="small muted">Ce ticket est fermé : votre réponse le rouvrira.</p>{% endif %}
+  <form method="post" action="/client/tickets/{{ ticket.id }}/reply">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <div class="field"><textarea name="body" required rows="7" maxlength="20000" placeholder="Votre message…"></textarea></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn btn-primary" type="submit">Envoyer la réponse</button></div>
+  </form>
+</div>
+{% endblock content %}

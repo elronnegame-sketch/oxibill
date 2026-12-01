@@ -1,0 +1,173 @@
+{% extends "layouts/admin.html" %}
+{% import "admin/partials/fields.html" as fields %}
+{% block title %}{% if is_new %}Nouveau serveur{% else %}{{ s.name }}{% endif %}{% endblock title %}
+{% block page_title %}Serveurs & panels{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>{% if is_new %}Nouveau serveur{% else %}{{ s.name }}{% endif %}</h1>
+    {% if not is_new %}<p>{{ kind_label }} · <span class="mono">{{ base_url }}</span> · ajouté le {{ s.created_at | date_fr }}</p>{% endif %}
+  </div>
+  <div class="row">
+    <a class="btn btn-ghost" href="/admin/servers">← Serveurs</a>
+    {% if not is_new %}
+    <form method="post" action="/admin/servers/{{ s.id }}/test" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn">Tester la connexion</button></form>
+    <form method="post" action="/admin/servers/{{ s.id }}/sync-templates" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-primary">Synchroniser les templates</button></form>
+    {% endif %}
+  </div>
+</div>
+
+{% if not is_new %}
+<div class="tabs" data-tabs>
+  <button data-tab="config">Configuration</button>
+  <button data-tab="templates">Templates ({{ templates | length }})</button>
+  <button data-tab="usage">Utilisation</button>
+</div>
+{% endif %}
+
+<div class="tab-panel{% if is_new %} active{% endif %}" id="tab-config">
+<form method="post" action="{% if is_new %}/admin/servers{% else %}/admin/servers/{{ s.id }}{% endif %}" class="card" style="max-width:900px" id="server-form">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <div class="form-grid">
+    <div class="field"><label for="kind">Type</label>
+      <select id="kind" name="kind" data-kind-select>
+        {% for k in kinds %}<option value="{{ k.key }}" {% if k.key == s.kind %}selected{% endif %}>{{ k.label }}</option>{% endfor %}
+      </select>
+      {% if not is_new %}<div class="help">Changer de type réinitialise la configuration spécifique au module.</div>{% endif %}
+    </div>
+    <div class="field"><label for="name">Nom <span class="text-danger">*</span></label><input id="name" name="name" value="{{ s.name }}" required placeholder="PVE Paris 1"></div>
+    <div class="field"><label for="hostname">Nom d'hôte <span class="text-danger">*</span></label><input id="hostname" name="hostname" value="{{ s.hostname }}" required placeholder="pve.example.com">
+      {% for k in kinds %}<div class="help" data-kind-only="{{ k.key }}">{{ k.creds.hostname_help }}</div>{% endfor %}</div>
+    <div class="field"><label for="port">Port</label><input id="port" type="number" min="1" max="65535" name="port" value="{{ s.port }}"></div>
+
+    {% for k in kinds %}
+      {% if k.creds.username %}
+      <div class="field" data-kind-only="{{ k.key }}" data-cred="username"><label for="username_{{ k.key }}">{{ k.creds.username }}</label>
+        <input id="username_{{ k.key }}" data-name="username" name="{% if k.key == s.kind %}username{% endif %}" value="{% if k.key == s.kind %}{{ s.username }}{% endif %}" autocomplete="off">
+        {% if k.creds.username_help %}<div class="help">{{ k.creds.username_help }}</div>{% endif %}</div>
+      {% endif %}
+      {% if k.creds.secret %}
+      <div class="field" data-kind-only="{{ k.key }}"><label for="secret_{{ k.key }}">{{ k.creds.secret }}</label>
+        <input id="secret_{{ k.key }}" type="password" data-name="secret" name="{% if k.key == s.kind %}secret{% endif %}" value="" autocomplete="new-password"
+          placeholder="{% if has_secret and k.key == s.kind %}•••••••• enregistré — vide = inchangé{% endif %}">
+        {% if k.creds.secret_help %}<div class="help">{{ k.creds.secret_help }}</div>{% endif %}</div>
+      {% endif %}
+      {% if k.creds.secret2 %}
+      <div class="field" data-kind-only="{{ k.key }}"><label for="secret2_{{ k.key }}">{{ k.creds.secret2 }}</label>
+        <input id="secret2_{{ k.key }}" type="password" data-name="secret2" name="{% if k.key == s.kind %}secret2{% endif %}" value="" autocomplete="new-password"
+          placeholder="{% if has_secret2 and k.key == s.kind %}•••••••• enregistré — vide = inchangé{% endif %}">
+        {% if k.creds.secret2_help %}<div class="help">{{ k.creds.secret2_help }}</div>{% endif %}
+        {% if has_secret2 and k.key == s.kind %}<label class="check small mt-1"><input type="checkbox" name="clear_secret2" value="1"> Effacer cette clé</label>{% endif %}</div>
+      {% endif %}
+    {% endfor %}
+
+    <div class="field"><label for="max_services">Nombre maximal de services</label><input id="max_services" type="number" min="0" name="max_services" value="{{ s.max_services | default(value='') }}" placeholder="Illimité"></div>
+    <div class="field">
+      <label>&nbsp;</label>
+      <label class="check"><input type="checkbox" name="verify_tls" value="1" {% if s.verify_tls %}checked{% endif %}> Vérifier le certificat TLS</label>
+      <label class="check"><input type="checkbox" name="active" value="1" {% if s.active %}checked{% endif %}> Serveur actif (disponible pour les nouvelles commandes)</label>
+    </div>
+  </div>
+
+  {% for k in kinds %}
+  <div data-kind-only="{{ k.key }}">
+    {% if k.fields | length > 0 %}
+    <h3 class="mt-2">Options {{ k.label }}</h3>
+    <div class="form-grid">
+      {% for it in k.fields %}{{ fields::field(f=it.field, name="cfg__" ~ k.key ~ "__" ~ it.field.key, value=it.value, is_set=it.is_set) }}{% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+
+  <div class="card-footer">
+    <a class="btn btn-ghost" href="/admin/servers">Annuler</a>
+    <button class="btn btn-primary">{% if is_new %}Ajouter le serveur{% else %}Enregistrer{% endif %}</button>
+  </div>
+</form>
+
+{% if not is_new %}
+<div class="card mt-2" style="max-width:900px;border-color:var(--danger)">
+  <div class="row-between">
+    <div><strong class="text-danger">Supprimer ce serveur</strong><div class="muted small">Impossible tant que des services y sont rattachés. Les templates associés seront supprimés.</div></div>
+    <form method="post" action="/admin/servers/{{ s.id }}/delete" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button class="btn btn-danger" data-confirm="Supprimer définitivement le serveur « {{ s.name }} » ?">Supprimer</button></form>
+  </div>
+</div>
+{% endif %}
+</div>
+
+{% if not is_new %}
+<div class="tab-panel" id="tab-templates">
+  <form method="post" action="/admin/servers/{{ s.id }}/templates" class="card card-flush">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <div class="card-header" style="margin:0"><h3>Templates d'OS / eggs</h3>
+      <span class="muted small">Seuls les templates visibles sont proposés aux clients.</span></div>
+    {% if templates | length == 0 %}
+      <div class="empty">Aucun template. Cliquez sur « Synchroniser les templates » pour les importer depuis le panel.</div>
+    {% else %}
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Nom affiché</th><th>Réf. distante</th><th>Famille</th><th>Ordre</th><th>Visible</th><th>Utilisé</th><th></th></tr></thead>
+      <tbody>
+      {% for t in templates %}
+        <tr>
+          <td><input name="name_{{ t.id }}" value="{{ t.name }}" style="min-width:200px"></td>
+          <td class="mono small">{{ t.external_ref }}</td>
+          <td><select name="family_{{ t.id }}" style="width:auto">
+            {% for fam in families %}<option value="{{ fam.0 }}" {% if t.family == fam.0 %}selected{% endif %}>{{ fam.1 }}</option>{% endfor %}
+          </select></td>
+          <td><input type="number" name="sort_{{ t.id }}" value="{{ t.sort }}" style="width:80px"></td>
+          <td><label class="check"><input type="checkbox" name="visible_{{ t.id }}" value="1" {% if t.visible %}checked{% endif %}></label></td>
+          <td>{{ t.used }}</td>
+          <td class="actions"><button class="btn btn-sm btn-ghost text-danger" formaction="/admin/servers/{{ s.id }}/templates/{{ t.id }}/delete" data-confirm="Supprimer le template « {{ t.name }} » ?">Supprimer</button></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <div class="card-footer" style="margin:0"><button class="btn btn-primary">Enregistrer les templates</button></div>
+    {% endif %}
+  </form>
+</div>
+
+<div class="tab-panel" id="tab-usage">
+  <div class="grid grid-2">
+    <div class="card">
+      <div class="card-header"><h3>Services par statut</h3><a class="btn btn-sm" href="/admin/services?server={{ s.id }}">Voir les services</a></div>
+      {% if service_stats | length == 0 %}<p class="muted">Aucun service sur ce serveur.</p>{% else %}
+      <dl class="kv">{% for st in service_stats %}<dt><span class="badge badge-{{ st.status | status_class }}">{{ st.status | status_label }}</span></dt><dd>{{ st.n }}</dd>{% endfor %}</dl>
+      {% endif %}
+    </div>
+    <div class="card">
+      <div class="card-header"><h3>Produits rattachés</h3></div>
+      {% if products | length == 0 %}<p class="muted">Aucun produit n'utilise ce serveur.</p>{% else %}
+      <ul>{% for p in products %}<li><a href="/admin/products/{{ p.id }}">{{ p.name }}</a>{% if not p.visible %} <span class="badge">masqué</span>{% endif %}</li>{% endfor %}</ul>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock content %}
+
+{% block scripts %}
+<script>
+(function () {
+  // Affiche uniquement les champs du type sélectionné ; seuls ses identifiants sont soumis.
+  const sel = document.querySelector('[data-kind-select]');
+  const ports = { {% for k in kinds %}"{{ k.key }}": {{ k.creds.port }}{% if not loop.last %},{% endif %}{% endfor %} };
+  const port = document.getElementById('port');
+  let prev = sel.value;
+  const apply = () => {
+    const kind = sel.value;
+    document.querySelectorAll('[data-kind-only]').forEach(el => {
+      const on = el.dataset.kindOnly === kind;
+      el.hidden = !on;
+      el.querySelectorAll('[data-name]').forEach(i => { i.name = on ? i.dataset.name : ''; });
+    });
+    if (port && (port.value === '' || Number(port.value) === ports[prev])) port.value = ports[kind];
+    prev = kind;
+  };
+  sel.addEventListener('change', apply);
+  apply();
+})();
+</script>
+{% endblock scripts %}

@@ -1,0 +1,60 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Tickets{% endblock title %}
+{% block page_title %}Tickets{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Tickets</h1><p>{{ counts.active }} ticket(s) en cours · {{ counts.customer_reply | default(value=0) }} en attente de réponse.</p></div>
+</div>
+<div class="tabs">
+  <a href="/admin/tickets?status=active&priority={{ f.priority }}&department={{ f.department }}&q={{ f.q | urlencode }}" class="{% if f.status == 'active' %}active{% endif %}">En cours ({{ counts.active }})</a>
+  {% for s in statuses %}
+  <a href="/admin/tickets?status={{ s.key }}&priority={{ f.priority }}&department={{ f.department }}&q={{ f.q | urlencode }}" class="{% if f.status == s.key %}active{% endif %}">{{ s.label }} ({{ counts[s.key] | default(value=0) }})</a>
+  {% endfor %}
+  <a href="/admin/tickets?status=all&priority={{ f.priority }}&department={{ f.department }}&q={{ f.q | urlencode }}" class="{% if f.status == 'all' %}active{% endif %}">Tous ({{ counts.all }})</a>
+</div>
+<form method="get" action="/admin/tickets" class="card mb-2">
+  <input type="hidden" name="status" value="{{ f.status }}">
+  <div class="row" style="align-items:flex-end">
+    <div style="flex:2;min-width:220px"><label for="q">Recherche</label><input type="search" id="q" name="q" value="{{ f.q }}" placeholder="Sujet, client, e-mail, n° de ticket…"></div>
+    <div style="flex:1;min-width:150px"><label for="priority">Priorité</label>
+      <select id="priority" name="priority"><option value="">Toutes</option>
+        {% for p in priorities %}<option value="{{ p.key }}" {% if f.priority == p.key %}selected{% endif %}>{{ p.label }}</option>{% endfor %}
+      </select></div>
+    <div style="flex:1;min-width:150px"><label for="department">Département</label>
+      <select id="department" name="department"><option value="">Tous</option>
+        {% for d in departments %}<option value="{{ d.key }}" {% if f.department == d.key %}selected{% endif %}>{{ d.label }}</option>{% endfor %}
+      </select></div>
+    <div class="row"><button class="btn btn-primary" type="submit">Filtrer</button>
+      {% if f.q or f.priority or f.department %}<a class="btn btn-ghost" href="/admin/tickets?status={{ f.status }}">Réinitialiser</a>{% endif %}</div>
+  </div>
+</form>
+<div class="card">
+  {% if tickets | length > 0 %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>#</th><th>Sujet</th><th>Client</th><th>Département</th><th>Priorité</th><th>Statut</th><th class="right">Mis à jour</th></tr></thead>
+    <tbody>
+    {% for t in tickets %}
+      <tr>
+        <td class="muted">#{{ t.id }}</td>
+        <td><a href="/admin/tickets/{{ t.id }}"><strong>{{ t.subject }}</strong></a><div class="small muted">{{ t.message_count }} message(s)</div></td>
+        <td><a href="/admin/users/{{ t.user_id }}">{{ t.user_name }}</a><div class="small muted">{{ t.user_email }}{% if t.user_company %} · {{ t.user_company }}{% endif %}</div></td>
+        <td>{{ department_labels[t.department] | default(value=t.department) }}</td>
+        <td>{% if t.priority == 'urgent' or t.priority == 'high' %}<span class="badge badge-danger">{{ priority_labels[t.priority] }}</span>{% else %}{{ priority_labels[t.priority] | default(value=t.priority) }}{% endif %}</td>
+        <td><span class="badge badge-{{ t.status | status_class }}">{{ t.status | status_label }}</span></td>
+        <td class="right nowrap">{{ t.updated_at | date_fr(time=true) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <div class="empty">Aucun ticket ne correspond à ces critères.</div>
+  {% endif %}
+</div>
+{% if pages > 1 %}
+<div class="pagination">
+  {% if page > 1 %}<a href="/admin/tickets?{{ qs }}&page={{ page - 1 }}">‹ Précédent</a>{% endif %}
+  <span class="current">Page {{ page }} / {{ pages }}</span>
+  {% if page < pages %}<a href="/admin/tickets?{{ qs }}&page={{ page + 1 }}">Suivant ›</a>{% endif %}
+</div>
+{% endif %}
+{% endblock content %}

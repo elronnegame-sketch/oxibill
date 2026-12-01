@@ -1,0 +1,108 @@
+{% extends "layouts/client.html" %}
+{% block title %}Fichiers · {{ name }}{% endblock title %}
+{% block page_title %}Gestionnaire de fichiers{% endblock page_title %}
+{% block head %}
+<style>
+.fm-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:14px}
+.fm-toolbar .breadcrumb{font-family:var(--mono);font-size:.92em}
+.fm-table td.name a{color:var(--text);font-weight:500;word-break:break-all}
+.fm-table td.name .ico{display:inline-block;width:22px;opacity:.8}
+.fm-table .chk{width:36px}
+.fm-table input[type=checkbox]{accent-color:var(--primary)}
+.fm-drop{position:relative}
+.fm-drop.drag::after{content:"Déposez les fichiers pour les envoyer";position:absolute;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--primary) 18%,transparent);border:2px dashed var(--primary);border-radius:var(--radius);font-weight:600;z-index:5}
+.fm-upload{margin-bottom:14px}
+.fm-upload .item{display:grid;grid-template-columns:1fr 140px 60px;gap:10px;align-items:center;font-size:.9em;padding:4px 0}
+.fm-sel{font-size:.9em}
+</style>
+{% endblock head %}
+{% block content %}
+{% include "client/service/_header.html" %}
+
+<div id="fm" data-id="{{ service.id }}" data-dir="{{ dir }}">
+  <div class="fm-toolbar">
+    <nav class="breadcrumb" aria-label="Chemin">
+      {% for c in crumbs %}{% if not loop.first %}<span>/</span>{% endif %}{% if loop.last %}<strong>{{ c.name }}</strong>{% else %}<a href="?dir={{ c.path | urlencode }}">{{ c.name }}</a>{% endif %}{% endfor %}
+    </nav>
+    <div class="row" style="gap:6px">
+      <button type="button" class="btn btn-sm" data-dialog="#dlg-mkdir">＋ Dossier</button>
+      <button type="button" class="btn btn-sm" data-dialog="#dlg-new">＋ Fichier</button>
+      <button type="button" class="btn btn-sm btn-primary" id="fm-upload-btn">⇪ Envoyer</button>
+      <input type="file" id="fm-file" multiple hidden>
+    </div>
+  </div>
+
+  <div class="card fm-upload" id="fm-progress" hidden></div>
+
+  {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+
+  <div class="card card-flush fm-drop" id="fm-drop">
+    <div class="card-header">
+      <span class="fm-sel muted" id="fm-sel">{{ entries | length }} élément{% if entries | length > 1 %}s{% endif %}</span>
+      <form method="post" action="/client/services/{{ service.id }}/files/delete" id="del-form" class="inline">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <input type="hidden" name="dir" value="{{ dir }}">
+        <button class="btn btn-sm btn-danger" id="fm-del" disabled data-confirm="Supprimer définitivement les éléments sélectionnés ?">Supprimer la sélection</button>
+      </form>
+    </div>
+    <div class="table-wrap">
+      <table class="table fm-table">
+        <thead><tr>
+          <th class="chk"><input type="checkbox" id="fm-all" aria-label="Tout sélectionner"></th>
+          <th>Nom</th><th>Taille</th><th>Modifié</th><th class="actions"></th>
+        </tr></thead>
+        <tbody>
+        {% if dir != "/" %}
+          <tr><td></td><td class="name" colspan="4"><a href="?dir={{ parent | urlencode }}"><span class="ico">↰</span>..</a></td></tr>
+        {% endif %}
+        {% for e in entries %}
+          <tr>
+            <td class="chk"><input type="checkbox" name="names" value="{{ e.name }}" form="del-form" aria-label="Sélectionner {{ e.name }}"></td>
+            <td class="name">
+              {% if e.is_dir %}<a href="?dir={{ e.path | urlencode }}"><span class="ico">📁</span>{{ e.name }}</a>
+              {% elif e.editable %}<a href="/client/services/{{ service.id }}/files/edit?path={{ e.path | urlencode }}"><span class="ico">📄</span>{{ e.name }}</a>
+              {% else %}<span class="ico">📄</span>{{ e.name }}{% endif %}
+            </td>
+            <td class="nowrap muted">{% if e.is_dir %}—{% else %}{{ e.size | filesize }}{% endif %}</td>
+            <td class="nowrap muted">{% if e.modified %}{{ e.modified | date_fr(time=true) }}{% else %}—{% endif %}</td>
+            <td class="actions">
+              {% if not e.is_dir %}
+                {% if e.editable %}<a class="btn btn-ghost btn-sm" href="/client/services/{{ service.id }}/files/edit?path={{ e.path | urlencode }}">Modifier</a>{% endif %}
+                <a class="btn btn-ghost btn-sm" href="/client/services/{{ service.id }}/files/download?path={{ e.path | urlencode }}" target="_blank" rel="noopener">Télécharger</a>
+              {% endif %}
+              <button type="button" class="btn btn-ghost btn-sm" data-rename="{{ e.name }}">Renommer</button>
+            </td>
+          </tr>
+        {% endfor %}
+        {% if entries | length == 0 and not error %}
+          <tr><td colspan="5" class="empty">Ce dossier est vide. Glissez-déposez des fichiers ici pour les envoyer.</td></tr>
+        {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<form method="post" action="/client/services/{{ service.id }}/files/rename" id="rename-form" hidden>
+  <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="dir" value="{{ dir }}">
+  <input type="hidden" name="from"><input type="hidden" name="to">
+</form>
+
+<dialog id="dlg-mkdir">
+  <form method="post" action="/client/services/{{ service.id }}/files/mkdir">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="dir" value="{{ dir }}">
+    <h3>Nouveau dossier</h3>
+    <div class="field"><label for="mk-name">Nom du dossier</label><input type="text" id="mk-name" name="name" required maxlength="255" pattern="[^/\\]+" autocomplete="off"></div>
+    <div class="row" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-close>Annuler</button><button class="btn btn-primary">Créer</button></div>
+  </form>
+</dialog>
+<dialog id="dlg-new">
+  <form method="post" action="/client/services/{{ service.id }}/files/new">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="dir" value="{{ dir }}">
+    <h3>Nouveau fichier</h3>
+    <div class="field"><label for="nf-name">Nom du fichier</label><input type="text" id="nf-name" name="name" required maxlength="255" pattern="[^/\\]+" placeholder="ex. config.yml" autocomplete="off"></div>
+    <div class="row" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-close>Annuler</button><button class="btn btn-primary">Créer et modifier</button></div>
+  </form>
+</dialog>
+{% endblock content %}
+{% block scripts %}<script src="/static/js/files.js?v={{ version }}"></script>{% endblock scripts %}

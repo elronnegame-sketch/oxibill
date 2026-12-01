@@ -1,0 +1,126 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Tableau de bord{% endblock title %}
+{% block page_title %}Tableau de bord{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Tableau de bord</h1><p>Vue d'ensemble de l'activité de {{ site.site_name }}.</p></div>
+  <div class="row">
+    <a class="btn" href="/admin/orders?status=pending">Commandes en attente</a>
+    <a class="btn btn-primary" href="/admin/users/new">+ Nouveau client</a>
+  </div>
+</div>
+
+<div class="grid grid-4">
+  <div class="card stat">
+    <span class="stat-label">CA du mois</span>
+    <span class="stat-value">{{ stats.rev_month | money(symbol=currency) }}</span>
+    <span class="stat-sub">Mois précédent : {{ stats.rev_prev | money(symbol=currency) }}
+      {% if stats.evolution %}· <span class="{% if stats.evolution is starting_with('-') %}text-danger{% else %}text-success{% endif %}">{% if not stats.evolution is starting_with('-') %}+{% endif %}{{ stats.evolution }} %</span>{% endif %}</span>
+  </div>
+  <div class="card stat">
+    <span class="stat-label">Revenu mensuel récurrent</span>
+    <span class="stat-value">{{ stats.mrr | money(symbol=currency) }}</span>
+    <span class="stat-sub">{{ stats.active }} service{% if stats.active > 1 %}s{% endif %} actif{% if stats.active > 1 %}s{% endif %}</span>
+  </div>
+  <a class="card stat" href="/admin/invoices?status=unpaid" style="text-decoration:none;color:inherit">
+    <span class="stat-label">Factures impayées</span>
+    <span class="stat-value {% if stats.unpaid_count > 0 %}text-warning{% endif %}">{{ stats.unpaid_total | money(symbol=currency) }}</span>
+    <span class="stat-sub">{{ stats.unpaid_count }} facture{% if stats.unpaid_count > 1 %}s{% endif %}</span>
+  </a>
+  <a class="card stat" href="/admin/orders?status=pending" style="text-decoration:none;color:inherit">
+    <span class="stat-label">Commandes en attente</span>
+    <span class="stat-value {% if stats.pending_orders > 0 %}text-warning{% endif %}">{{ stats.pending_orders }}</span>
+    <span class="stat-sub">à valider</span>
+  </a>
+  <a class="card stat" href="/admin/services?status=active" style="text-decoration:none;color:inherit">
+    <span class="stat-label">Services actifs</span>
+    <span class="stat-value">{{ stats.active }}</span>
+    <span class="stat-sub">{{ stats.clients }} client{% if stats.clients > 1 %}s{% endif %}</span>
+  </a>
+  <a class="card stat" href="/admin/tickets" style="text-decoration:none;color:inherit">
+    <span class="stat-label">Tickets ouverts</span>
+    <span class="stat-value">{{ stats.open_tickets }}</span>
+    <span class="stat-sub">en attente de réponse</span>
+  </a>
+  <a class="card stat" href="/admin/services?status=failed" style="text-decoration:none;color:inherit">
+    <span class="stat-label">Services en échec</span>
+    <span class="stat-value {% if stats.failed > 0 %}text-danger{% endif %}">{{ stats.failed }}</span>
+    <span class="stat-sub">provisioning à reprendre</span>
+  </a>
+  <div class="card stat">
+    <span class="stat-label">CA sur 12 mois</span>
+    <span class="stat-value">{{ chart.total | money(symbol=currency) }}</span>
+    <span class="stat-sub">paiements encaissés (hors crédit)</span>
+  </div>
+</div>
+
+<div class="card mt-2">
+  <div class="card-header"><h3>Chiffre d'affaires — 12 derniers mois</h3><span class="muted small">Paiements encaissés, hors utilisation du crédit</span></div>
+  <svg viewBox="0 0 {{ chart.w }} {{ chart.h }}" width="100%" role="img" aria-label="Chiffre d'affaires mensuel" style="display:block;max-height:300px">
+    {% for g in chart.grid %}
+    <line x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ g.y }}" y2="{{ g.y }}" style="stroke:var(--border)" stroke-width="1" {% if not loop.first %}stroke-dasharray="3 4"{% endif %}/>
+    <text x="{{ chart.left - 8 }}" y="{{ g.y }}" dy="4" text-anchor="end" style="fill:var(--muted);font-size:11px">{{ g.label }}</text>
+    {% endfor %}
+    {% for b in chart.bars %}
+    <g>
+      <title>{{ b.title }}</title>
+      <rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="4" style="fill:var(--primary);opacity:{% if b.current %}1{% else %}.72{% endif %}"/>
+      <text x="{{ b.cx }}" y="{{ chart.label_y }}" text-anchor="middle" style="fill:var(--muted);font-size:11px">{{ b.label }}</text>
+    </g>
+    {% endfor %}
+  </svg>
+</div>
+
+{% if failed_services | length > 0 %}
+<div class="card mt-2">
+  <div class="card-header"><h3>Services en échec</h3><a class="btn btn-sm" href="/admin/services?status=failed">Tout voir</a></div>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>#</th><th>Service</th><th>Erreur</th><th>Depuis</th><th></th></tr></thead>
+    <tbody>
+    {% for s in failed_services %}
+      <tr><td>{{ s.id }}</td><td>{{ s.label }}<div class="muted small">{{ s.hostname }}</div></td>
+      <td class="small text-danger">{{ s.last_error | truncate(length=120) }}</td><td class="nowrap">{{ s.updated_at | date_fr(time=true) }}</td>
+      <td class="actions"><a class="btn btn-sm" href="/admin/services/{{ s.id }}">Ouvrir</a></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endif %}
+
+<div class="grid grid-2 mt-2">
+  <div class="card">
+    <div class="card-header"><h3>Dernières commandes</h3><a class="btn btn-sm" href="/admin/orders">Toutes</a></div>
+    {% if latest_orders | length == 0 %}<div class="empty">Aucune commande pour le moment.</div>{% else %}
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>#</th><th>Client</th><th>Total</th><th>Statut</th><th>Date</th></tr></thead>
+      <tbody>
+      {% for o in latest_orders %}
+        <tr>
+          <td><a href="/admin/orders/{{ o.id }}">#{{ o.id }}</a></td>
+          <td><a href="/admin/users/{{ o.user_id }}">{{ o.name }}</a><div class="muted small">{{ o.services }} service{% if o.services > 1 %}s{% endif %}</div></td>
+          <td class="nowrap">{{ o.total | money(symbol=currency) }}</td>
+          <td><span class="badge badge-{{ o.status | status_class }}">{{ o.status | status_label }}</span></td>
+          <td class="nowrap">{{ o.created_at | date_fr }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% endif %}
+  </div>
+  <div class="card">
+    <div class="card-header"><h3>Derniers clients</h3><a class="btn btn-sm" href="/admin/users">Tous</a></div>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Client</th><th>Société</th><th>Inscription</th></tr></thead>
+      <tbody>
+      {% for u in latest_users %}
+        <tr>
+          <td><a href="/admin/users/{{ u.id }}">{{ u.name }}</a> {% if u.role == "admin" %}<span class="badge badge-info">Admin</span>{% endif %}<div class="muted small">{{ u.email }}</div></td>
+          <td>{% if u.company %}{{ u.company }}{% else %}—{% endif %}</td>
+          <td class="nowrap">{{ u.created_at | date_fr }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+</div>
+{% endblock content %}

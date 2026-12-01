@@ -1,0 +1,14 @@
+{% extends "layouts/site.html" %}
+{% block title %}Annonces{% endblock title %}
+{% block content %}
+<section class="page-hero"><div class="container"><h1>Annonces</h1><p class="muted">Nouveautés, maintenances et informations importantes.</p></div></section>
+<div class="container section">
+  {% if announcements | length > 0 %}
+  <div class="grid grid-2">{% for a in announcements %}{% include "partials/announcement_card.html" %}{% endfor %}</div>
+  {% set base_url = "/announcements" %}{% include "partials/pagination.html" %}
+  {% else %}
+  {% set empty_icon = "✦" %}{% set empty_title = "Aucune annonce" %}{% set empty_text = "Il n'y a aucune annonce publiée pour le moment." %}
+  <div class="card">{% include "partials/empty.html" %}</div>
+  {% endif %}
+</div>
+{% endblock content %}

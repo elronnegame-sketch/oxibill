@@ -1,0 +1,49 @@
+{% extends "layouts/client.html" %}
+{% block title %}Mes factures{% endblock title %}
+{% block page_title %}Factures{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Mes factures</h1>
+    {% if unpaid_count > 0 %}<p>{{ unpaid_count }} facture{% if unpaid_count > 1 %}s{% endif %} en attente · {{ unpaid_total | money(symbol=currency) }}</p>{% else %}<p>Vous êtes à jour de vos paiements.</p>{% endif %}
+  </div>
+  <a class="btn" href="/client/credit">◎ Mon crédit : {{ user.credit | money(symbol=currency) }}</a>
+</div>
+<div class="tabs">
+  <a href="/client/invoices" class="{% if status == '' %}active{% endif %}">Toutes</a>
+  <a href="?status=unpaid" class="{% if status == 'unpaid' %}active{% endif %}">Impayées</a>
+  <a href="?status=paid" class="{% if status == 'paid' %}active{% endif %}">Payées</a>
+  <a href="?status=cancelled" class="{% if status == 'cancelled' %}active{% endif %}">Annulées</a>
+  <a href="?status=refunded" class="{% if status == 'refunded' %}active{% endif %}">Remboursées</a>
+</div>
+<div class="card card-flush">
+  {% if invoices %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Numéro</th><th>Date</th><th>Échéance</th><th class="right">Total TTC</th><th>Statut</th><th></th></tr></thead>
+      <tbody>
+      {% for i in invoices %}
+        <tr>
+          <td><a class="mono" href="/client/invoices/{{ i.id }}">{{ i.number }}</a></td>
+          <td>{{ i.created_at | date_fr }}</td>
+          <td>{{ i.due_date | date_fr }}{% if i.overdue %} <span class="badge badge-danger">En retard</span>{% endif %}</td>
+          <td class="right nowrap">{{ i.total | money(symbol=currency) }}</td>
+          <td><span class="badge badge-{{ i.status | status_class }}">{{ i.status | status_label }}</span></td>
+          <td class="actions">{% if i.status == "unpaid" %}<a class="btn btn-primary btn-sm" href="/client/invoices/{{ i.id }}">Payer</a>{% else %}<a class="btn btn-ghost btn-sm" href="/client/invoices/{{ i.id }}">Voir</a>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">Aucune facture{% if status %} dans cette catégorie{% endif %}.</div>
+  {% endif %}
+</div>
+{% if pages > 1 %}
+<div class="pagination">
+  {% for p in range(start=1, end=pages + 1) %}
+    {% if p == page %}<span class="current">{{ p }}</span>{% else %}<a href="?status={{ status }}&page={{ p }}">{{ p }}</a>{% endif %}
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock content %}

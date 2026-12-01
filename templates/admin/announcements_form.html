@@ -1,0 +1,45 @@
+{% extends "layouts/admin.html" %}
+{% block title %}{% if id %}Modifier l'annonce{% else %}Nouvelle annonce{% endif %}{% endblock title %}
+{% block page_title %}Annonces{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>{% if id %}Modifier l'annonce{% else %}Nouvelle annonce{% endif %}</h1></div>
+  <a class="btn btn-ghost" href="/admin/announcements">← Annonces</a>
+</div>
+<div class="grid grid-2" style="align-items:start">
+  <div class="card">
+    {% if errors %}<div class="alert alert-error">{% for e in errors %}<div>{{ e }}</div>{% endfor %}</div>{% endif %}
+    <form method="post" action="{% if id %}/admin/announcements/{{ id }}{% else %}/admin/announcements/new{% endif %}">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="field"><label for="title">Titre</label><input type="text" id="title" name="title" value="{{ form.title }}" required maxlength="200"></div>
+      <div class="field"><label for="body">Contenu (HTML)</label>
+        <textarea id="body" name="body" class="code" style="min-height:320px" required>{{ form.body }}</textarea>
+        <div class="help">HTML autorisé (&lt;p&gt;, &lt;strong&gt;, &lt;a&gt;, &lt;ul&gt;…).</div></div>
+      <div class="field"><label class="check"><input type="checkbox" name="published" value="1" {% if form.published %}checked{% endif %}> Publiée</label></div>
+      <div class="card-footer">
+        <a class="btn btn-ghost" href="/admin/announcements">Annuler</a>
+        <button class="btn btn-primary" type="submit">Enregistrer</button>
+      </div>
+    </form>
+  </div>
+  <div class="card">
+    <div class="card-header"><h3>Aperçu</h3></div>
+    <h2 id="pv-title">{{ form.title }}</h2>
+    <iframe id="pv-body" sandbox="" style="width:100%;min-height:320px;border:0;background:transparent"></iframe>
+  </div>
+</div>
+{% endblock content %}
+{% block scripts %}
+<script>
+(function () {
+  var t = document.getElementById('title'), b = document.getElementById('body');
+  var pt = document.getElementById('pv-title'), pb = document.getElementById('pv-body');
+  function css() {
+    var s = getComputedStyle(document.body);
+    return '<style>body{margin:0;font-family:' + s.fontFamily + ';color:' + s.color + ';font-size:14.5px;line-height:1.55}a{color:' + getComputedStyle(document.documentElement).getPropertyValue('--primary') + '}img{max-width:100%}</style>';
+  }
+  function up() { pt.textContent = t.value; pb.srcdoc = css() + b.value; }
+  t.addEventListener('input', up); b.addEventListener('input', up); up();
+})();
+</script>
+{% endblock scripts %}

@@ -1,0 +1,141 @@
+{% extends "layouts/site.html" %}
+{% block title %}{{ product.name }}{% endblock title %}
+{% block content %}
+<section class="page-hero"><div class="container">
+  <nav class="breadcrumb small" aria-label="Fil d'Ariane"><a href="/">Accueil</a> / <a href="/store">Boutique</a>{% if category %} / <a href="/store/{{ category.slug }}">{{ category.name }}</a>{% endif %} / <span>{{ product.name }}</span></nav>
+  <h1>{{ product.name }}</h1>
+  {% if edit_index is number %}<p><span class="badge badge-info">Modification d'un article du panier</span></p>{% endif %}
+</div></section>
+
+<div class="container section">
+  {% if prices | length == 0 %}
+    <div class="alert alert-warning">Ce produit n'est pas encore disponible à la commande.</div>
+  {% endif %}
+  {% if out_of_stock %}
+    <div class="alert alert-error">Ce produit est actuellement en rupture de stock.</div>
+  {% endif %}
+  <form method="post" action="/cart/add" id="product-form" class="config-layout">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <input type="hidden" name="product_id" value="{{ product.id }}">
+    {% if edit_index is number %}<input type="hidden" name="edit" value="{{ edit_index }}">{% endif %}
+
+    <div class="stack">
+      {% if product.description or features | length > 0 %}
+      <div class="card">
+        {% if product.description %}<div class="prose">{{ product.description | safe }}</div>{% endif %}
+        {% if features | length > 0 %}<ul class="feature-list">{% for f in features %}<li>{{ f }}</li>{% endfor %}</ul>{% endif %}
+      </div>
+      {% endif %}
+
+      {% if prices | length > 0 %}
+      <fieldset class="card">
+        <legend class="card-legend">1. Cycle de facturation</legend>
+        <div class="choice-grid">
+          {% for pr in prices %}
+          <label class="choice">
+            <input type="radio" name="cycle" value="{{ pr.cycle }}" {% if pr.cycle == selected_cycle %}checked{% endif %} required>
+            <span>
+              <strong>{{ pr.label }}</strong>
+              <span class="choice-price">{{ pr.price | money(symbol=currency) }}</span>
+              {% if pr.months > 1 %}<small class="muted">soit {{ pr.per_month | money(symbol=currency) }}/mois</small>{% endif %}
+              {% if pr.has_saving %}<small class="badge badge-success">-{{ pr.saving }} %</small>{% endif %}
+            </span>
+          </label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      {% endif %}
+
+      {% if templates | length > 0 %}
+      <fieldset class="card">
+        <legend class="card-legend">2. Système / modèle</legend>
+        <div class="choice-grid">
+          {% for t in templates %}
+          <label class="choice">
+            <input type="radio" name="template_id" value="{{ t.id }}" {% if selected_template == t.id %}checked{% endif %} required>
+            <span><span class="family family-{{ t.family }}">{% if t.family == "windows" %}⊞{% elif t.family == "game" %}🎮{% elif t.family == "linux" %}🐧{% else %}◇{% endif %}</span><strong>{{ t.name }}</strong></span>
+          </label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      {% endif %}
+
+      <fieldset class="card">
+        <legend class="card-legend">{% if templates | length > 0 %}3{% else %}2{% endif %}. Configuration</legend>
+        <div class="form-grid">
+          <div class="field full">
+            <label for="hostname">Nom d'hôte <span class="muted small">(facultatif)</span></label>
+            <input id="hostname" name="hostname" maxlength="253" placeholder="serveur1.exemple.fr" value="{% if edit_item %}{{ edit_item.hostname }}{% endif %}" pattern="[A-Za-z0-9.\-]*" autocomplete="off">
+            <div class="help">Lettres, chiffres, tirets et points.</div>
+          </div>
+          {% for o in options %}
+          <div class="field{% if o.kind == 'text' %} full{% endif %}">
+            {% if o.kind == "checkbox" %}
+              <label class="check"><input type="checkbox" name="opt_{{ o.key }}" value="1" data-opt="{{ o.key }}" {% if o.current == "1" %}checked{% endif %} {% if o.required %}required{% endif %}>
+                {{ o.name }}{% if o.has_price %} <span class="muted">(+{{ o.unit_price | money(symbol=currency) }}/mois)</span>{% endif %}</label>
+            {% else %}
+              <label for="opt-{{ o.id }}">{{ o.name }}{% if o.required %} <span class="text-danger">*</span>{% endif %}</label>
+              {% if o.kind == "number" %}
+                <input type="number" id="opt-{{ o.id }}" name="opt_{{ o.key }}" data-opt="{{ o.key }}" value="{{ o.current }}" step="1"
+                  {% if o.min_value is number %}min="{{ o.min_value }}"{% else %}min="0"{% endif %} {% if o.max_value is number %}max="{{ o.max_value }}"{% endif %} {% if o.required %}required{% endif %}>
+                {% if o.has_price %}<div class="help">{{ o.unit_price | money(symbol=currency) }} par unité et par mois</div>{% endif %}
+              {% elif o.kind == "text" %}
+                <input id="opt-{{ o.id }}" name="opt_{{ o.key }}" data-opt="{{ o.key }}" value="{{ o.current }}" maxlength="200" {% if o.required %}required{% endif %}>
+              {% else %}
+                <select id="opt-{{ o.id }}" name="opt_{{ o.key }}" data-opt="{{ o.key }}" {% if o.required %}required{% endif %}>
+                  {% if not o.required %}<option value="">— Aucun —</option>{% endif %}
+                  {% for ch in o.choices %}<option value="{{ ch.value }}" {% if ch.value == o.current %}selected{% endif %}>{{ ch.label }}{% if ch.has_price %} (+{{ ch.price | money(symbol=currency) }}/mois){% endif %}</option>{% endfor %}
+                </select>
+              {% endif %}
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      </fieldset>
+    </div>
+
+    <aside class="card summary" aria-live="polite">
+      <h3>Récapitulatif</h3>
+      <div id="summary-lines" class="summary-lines"><p class="muted">Choisissez un cycle.</p></div>
+      <div class="summary-total"><span>Total aujourd'hui</span><strong id="summary-total">—</strong></div>
+      <p class="small muted">Montant HT estimé. Le total exact (remises, TVA) est calculé dans le panier.</p>
+      <button class="btn btn-primary btn-block btn-lg" {% if prices | length == 0 or out_of_stock %}disabled{% endif %}>{% if edit_index is number %}Mettre à jour le panier{% else %}Ajouter au panier{% endif %}</button>
+      {% if edit_index is number %}<a class="btn btn-ghost btn-block mt-1" href="/cart">Annuler</a>{% endif %}
+    </aside>
+  </form>
+</div>
+<script type="application/json" id="product-data">{{ product_json | safe }}</script>
+{% endblock content %}
+{% block scripts %}
+<script>
+(function () {
+  var data = JSON.parse(document.getElementById('product-data').textContent || '{}');
+  var form = document.getElementById('product-form');
+  var cur = {{ currency | json_encode | safe }};
+  var fmt = function (n) { return n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + cur; };
+  var num = function (v) { var n = parseFloat(String(v == null ? 0 : v).replace(',', '.')); return isNaN(n) ? 0 : n; };
+  var esc = function (s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; };
+  function update() {
+    var c = form.querySelector('input[name=cycle]:checked');
+    var lines = document.getElementById('summary-lines');
+    if (!c || !data.prices[c.value]) { lines.innerHTML = '<p class="muted">Choisissez un cycle.</p>'; document.getElementById('summary-total').textContent = '—'; return; }
+    var p = data.prices[c.value]; var mult = p.months > 0 ? p.months : 1;
+    var rows = [[p.label, num(p.price)]];
+    (data.options || []).forEach(function (o) {
+      var el = form.querySelector('[data-opt="' + o.key + '"]'); if (!el) return;
+      var amount = 0, label = o.name;
+      if (o.kind === 'select') { var ch = (o.choices || []).find(function (x) { return x.value === el.value; }); if (ch) { amount = num(ch.price) * mult; label += ' : ' + ch.label; } else return; }
+      else if (o.kind === 'number') { var q = num(el.value); if (!q) return; amount = q * num(o.unit_price) * mult; label += ' × ' + q; }
+      else if (o.kind === 'checkbox') { if (!el.checked) return; var cp = (o.choices && o.choices[0]) ? num(o.choices[0].price) : num(o.unit_price); amount = cp * mult; }
+      else return;
+      rows.push([label, amount]);
+    });
+    var setup = num(data.setup_fee); if (setup > 0) rows.push(["Frais d'installation", setup]);
+    var total = rows.reduce(function (s, r) { return s + r[1]; }, 0);
+    lines.innerHTML = rows.map(function (r) { return '<div class="row-between"><span>' + esc(r[0]) + '</span><span>' + fmt(r[1]) + '</span></div>'; }).join('');
+    document.getElementById('summary-total').textContent = fmt(total);
+  }
+  form.addEventListener('change', update); form.addEventListener('input', update); update();
+})();
+</script>
+{% endblock scripts %}

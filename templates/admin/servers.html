@@ -1,0 +1,43 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Serveurs & panels{% endblock title %}
+{% block page_title %}Serveurs & panels{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Serveurs & panels</h1><p>Hyperviseurs et panels de jeux utilisés pour le provisioning.</p></div>
+  <div class="row">
+    {% for k in kinds %}<a class="btn btn-sm" href="/admin/servers/new?kind={{ k.0 }}">+ {{ k.1 }}</a>{% endfor %}
+  </div>
+</div>
+<div class="card card-flush">
+  {% if servers | length == 0 %}
+    <div class="empty">
+      <p>Aucun serveur configuré.</p>
+      <a class="btn btn-primary" href="/admin/servers/new">Ajouter un serveur</a>
+    </div>
+  {% else %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Nom</th><th>Type</th><th>Adresse</th><th>Services</th><th>Templates</th><th>Produits</th><th>État</th><th></th></tr></thead>
+    <tbody>
+    {% for s in servers %}
+      <tr>
+        <td><a href="/admin/servers/{{ s.id }}"><strong>{{ s.name }}</strong></a></td>
+        <td>{{ kind_labels[s.kind] | default(value=s.kind) }}</td>
+        <td class="mono small">{{ s.hostname }}:{{ s.port }}{% if not s.verify_tls %} <span class="badge badge-warning" title="Certificat TLS non vérifié">TLS</span>{% endif %}</td>
+        <td>{{ s.services }}{% if s.max_services %} / {{ s.max_services }}{% endif %}
+          {% if s.failed > 0 %}<a href="/admin/services?server={{ s.id }}&status=failed" class="badge badge-danger">{{ s.failed }} en échec</a>{% endif %}
+          {% if s.max_services %}<div class="progress mt-1 {% if s.services >= s.max_services %}crit{% endif %}" style="max-width:120px">{% set pct = s.services * 100 / s.max_services %}<span style="width:{% if pct >= 100 %}100{% else %}{{ pct | round }}{% endif %}%"></span></div>{% endif %}
+        </td>
+        <td>{{ s.templates }}</td>
+        <td>{{ s.products }}</td>
+        <td>{% if s.active %}<span class="badge badge-success">Actif</span>{% else %}<span class="badge">Désactivé</span>{% endif %}</td>
+        <td class="actions">
+          <a class="btn btn-sm" href="/admin/services?server={{ s.id }}">Services</a>
+          <a class="btn btn-sm" href="/admin/servers/{{ s.id }}">Configurer</a>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</div>
+{% endblock content %}

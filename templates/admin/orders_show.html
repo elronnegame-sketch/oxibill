@@ -1,0 +1,70 @@
+{% extends "layouts/admin.html" %}
+{% block title %}Commande #{{ o.id }}{% endblock title %}
+{% block page_title %}Commandes{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Commande #{{ o.id }} <span class="badge badge-{{ o.status | status_class }}">{{ o.status | status_label }}</span></h1>
+    <p>Passée le {{ o.created_at | date_fr(time=true) }}{% if o.ip %} depuis <span class="mono">{{ o.ip }}</span>{% endif %}</p></div>
+  <a class="btn btn-ghost" href="/admin/orders">← Commandes</a>
+</div>
+
+{% if o.status == "pending" or o.status == "active" %}
+<div class="card mb-2">
+  <div class="row">
+    <form method="post" action="/admin/orders/{{ o.id }}/accept" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button class="btn btn-success">Accepter (services payés)</button></form>
+    <form method="post" action="/admin/orders/{{ o.id }}/accept" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="force" value="1">
+      <button class="btn btn-warning" data-confirm="Provisionner tous les services en attente, même si la facture n'est pas payée ?">Accepter et forcer le provisioning</button></form>
+    <form method="post" action="/admin/orders/{{ o.id }}/cancel" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button class="btn" data-confirm="Annuler cette commande ? Les services en attente et les factures impayées seront annulés.">Annuler</button></form>
+    <form method="post" action="/admin/orders/{{ o.id }}/fraud" class="inline"><input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button class="btn btn-danger" data-confirm="Marquer cette commande comme frauduleuse ?">Marquer comme fraude</button></form>
+  </div>
+</div>
+{% endif %}
+
+<div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(280px,1fr);align-items:start">
+  <div class="stack">
+    <div class="card card-flush">
+      <div class="card-header"><h3>Services commandés</h3></div>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>#</th><th>Service</th><th>Prix</th><th>Payé</th><th>Statut</th></tr></thead>
+        <tbody>
+        {% for s in services %}
+          <tr>
+            <td class="muted">{{ s.id }}</td>
+            <td><a href="/admin/services/{{ s.id }}">{{ s.label }}</a><div class="muted small">{% if s.hostname %}{{ s.hostname }}{% endif %}{% if s.template %} · {{ s.template }}{% endif %}{% if s.server %} · {{ s.server }}{% endif %}</div>
+              {% if s.options | length > 0 %}<div class="small">{% for k, v in s.options %}<span class="badge">{{ k }} = {{ v }}</span> {% endfor %}</div>{% endif %}</td>
+            <td class="nowrap">{{ s.price | money(symbol=currency) }}<div class="muted small">{{ s.billing_cycle | cycle_label }}</div></td>
+            <td>{% if s.paid %}<span class="badge badge-success">Oui</span>{% else %}<span class="badge badge-warning">Non</span>{% endif %}</td>
+            <td><span class="badge badge-{{ s.status | status_class }}">{{ s.status | status_label }}</span></td>
+          </tr>
+        {% else %}<tr><td colspan="5" class="empty">Aucun service.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+    </div>
+    <div class="card card-flush">
+      <div class="card-header"><h3>Factures</h3></div>
+      {% if invoices | length == 0 %}<div class="empty">Aucune facture liée.</div>{% else %}
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Numéro</th><th>Total</th><th>Échéance</th><th>Statut</th></tr></thead>
+        <tbody>{% for i in invoices %}<tr><td><a href="/admin/invoices/{{ i.id }}">{{ i.number }}</a></td><td>{{ i.total | money(symbol=currency) }}</td><td>{{ i.due_date | date_fr }}</td><td><span class="badge badge-{{ i.status | status_class }}">{{ i.status | status_label }}</span>{% if i.paid_at %}<div class="muted small">le {{ i.paid_at | date_fr }}</div>{% endif %}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% endif %}
+    </div>
+  </div>
+  <aside class="card">
+    <div class="card-header"><h3>Client</h3></div>
+    <dl class="kv">
+      <dt>Nom</dt><dd><a href="/admin/users/{{ o.user_id }}">{{ o.user_name }}</a>{% if o.user_locked %} <span class="badge badge-danger">Verrouillé</span>{% endif %}</dd>
+      <dt>E-mail</dt><dd>{{ o.email }}</dd>
+      {% if o.company %}<dt>Société</dt><dd>{{ o.company }}</dd>{% endif %}
+      <dt>Client depuis</dt><dd>{{ o.user_created_at | date_fr }}</dd>
+      <dt>Commandes</dt><dd>{{ o.user_orders }}</dd>
+      <dt>Total</dt><dd><strong>{{ o.total | money(symbol=currency) }}</strong></dd>
+      {% if o.coupon %}<dt>Coupon</dt><dd class="mono">{{ o.coupon }}</dd>{% endif %}
+    </dl>
+  </aside>
+</div>
+{% endblock content %}

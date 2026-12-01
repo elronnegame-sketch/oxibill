@@ -1,0 +1,97 @@
+{# Document de facture imprimable, inclus par client/invoice.html et admin/invoices_show.html.
+   Variables : invoice, items, client, transactions (optionnel), balance, site, currency #}
+<style>
+.inv-doc{background:var(--surface);color:var(--text)}
+.inv-doc .inv-top{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;margin-bottom:28px}
+.inv-doc .inv-brand{font-size:1.35rem;font-weight:700}
+.inv-doc .inv-meta{text-align:right}
+.inv-doc .inv-meta h2{margin:0 0 4px;font-size:1.5rem;letter-spacing:.02em}
+.inv-doc .inv-parties{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-bottom:24px}
+.inv-doc .inv-parties h4{margin:0 0 6px;font-size:.78em;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.inv-doc .inv-parties p{margin:0;white-space:pre-line}
+.inv-doc .inv-totals{margin-left:auto;max-width:340px;margin-top:12px}
+.inv-doc .inv-totals .row-between{padding:6px 0;border-bottom:1px solid var(--border)}
+.inv-doc .inv-totals .grand{font-weight:700;font-size:1.1em;border-bottom:0}
+.inv-doc .inv-period{display:block;color:var(--muted);font-size:.85em}
+.inv-stamp{display:inline-block;margin-top:6px}
+@media print{
+  .inv-doc{color:#000;background:#fff;border:0!important;padding:0!important}
+  .inv-doc .table th{background:#f3f4f6!important;color:#333}
+  .inv-doc .muted,.inv-doc .inv-period{color:#555}
+  .inv-doc .table th,.inv-doc .table td,.inv-doc .inv-totals .row-between{border-color:#ddd}
+}
+@media (max-width:760px){.inv-doc .inv-parties{grid-template-columns:1fr}.inv-doc .inv-meta{text-align:left}}
+</style>
+<div class="card inv-doc">
+  <div class="inv-top">
+    <div>
+      <div class="inv-brand">{{ site.company_name | default(value=site.site_name) }}</div>
+      {% if site.company_address %}<p class="muted" style="white-space:pre-line;margin:6px 0 0">{{ site.company_address }}</p>{% endif %}
+      {% if site.company_vat %}<p class="muted small" style="margin:4px 0 0">TVA : {{ site.company_vat }}</p>{% endif %}
+      {% if site.company_siret %}<p class="muted small" style="margin:0">SIRET : {{ site.company_siret }}</p>{% endif %}
+      {% if site.support_email %}<p class="muted small" style="margin:0">{{ site.support_email }}</p>{% endif %}
+    </div>
+    <div class="inv-meta">
+      <h2>Facture</h2>
+      <div class="mono">{{ invoice.number }}</div>
+      <div class="muted small">Émise le {{ invoice.created_at | date_fr }}</div>
+      <div class="muted small">Échéance : {{ invoice.due_date | date_fr }}</div>
+      {% if invoice.paid_at %}<div class="muted small">Payée le {{ invoice.paid_at | date_fr }}</div>{% endif %}
+      <span class="badge badge-{{ invoice.status | status_class }} inv-stamp">{{ invoice.status | status_label }}</span>
+    </div>
+  </div>
+  <div class="inv-parties">
+    <div>
+      <h4>Facturé à</h4>
+      <p><strong>{% if client.company %}{{ client.company }}{% else %}{{ client.first_name }} {{ client.last_name }}{% endif %}</strong>
+{% if client.company %}{{ client.first_name }} {{ client.last_name }}
+{% endif %}{% if client.address %}{{ client.address }}
+{% endif %}{% if client.zip or client.city %}{{ client.zip }} {{ client.city }}
+{% endif %}{{ client.country }}
+{{ client.email }}{% if client.vat_number %}
+N° TVA : {{ client.vat_number }}{% endif %}</p>
+    </div>
+    <div>
+      {% if invoice.notes %}<h4>Notes</h4><p>{{ invoice.notes }}</p>{% endif %}
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Description</th><th class="right">Montant HT</th></tr></thead>
+      <tbody>
+      {% for it in items %}
+        <tr>
+          <td>{{ it.description }}{% if it.period_start and it.period_end %}<span class="inv-period">Période du {{ it.period_start | date_fr }} au {{ it.period_end | date_fr }}</span>{% endif %}</td>
+          <td class="right nowrap">{{ it.amount | money(symbol=currency) }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="2" class="muted">Aucune ligne.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="inv-totals">
+    <div class="row-between"><span class="muted">Sous-total HT</span><span>{{ invoice.subtotal | money(symbol=currency) }}</span></div>
+    <div class="row-between"><span class="muted">TVA ({{ invoice.tax_rate }} %)</span><span>{{ invoice.tax | money(symbol=currency) }}</span></div>
+    <div class="row-between grand"><span>Total TTC</span><span>{{ invoice.total | money(symbol=currency) }}</span></div>
+    {% if show_credit_applied | default(value=false) %}
+    <div class="row-between"><span class="muted">Dont crédit appliqué</span><span>{{ invoice.credit_applied | money(symbol=currency) }}</span></div>
+    {% endif %}
+    {% if invoice.status == "unpaid" %}
+    <div class="row-between grand"><span>Reste à payer</span><span>{{ balance | money(symbol=currency) }}</span></div>
+    {% endif %}
+  </div>
+  {% if transactions %}
+  <h3 class="mt-3">Paiements</h3>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Date</th><th>Moyen</th><th>Référence</th><th class="right">Montant</th></tr></thead>
+      <tbody>
+      {% for t in transactions %}
+        <tr><td>{{ t.date | date_fr(time=true) }}</td><td>{{ t.gateway }}</td><td class="mono small">{{ t.reference | default(value="—") }}</td><td class="right">{{ t.amount | money(symbol=currency) }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>

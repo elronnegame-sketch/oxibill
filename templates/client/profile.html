@@ -1,0 +1,63 @@
+{% extends "layouts/client.html" %}
+{% block title %}Mon profil{% endblock title %}
+{% block page_title %}Profil{% endblock page_title %}
+{% block content %}
+<div class="page-header">
+  <div><h1>Mon profil</h1><p>Ces informations apparaissent sur vos factures.</p></div>
+</div>
+<div class="grid grid-2" style="align-items:start">
+  <div class="card">
+    <div class="card-header"><h2>Informations personnelles</h2></div>
+    {% if errors %}<div class="alert alert-error">{% for e in errors %}<div>{{ e }}</div>{% endfor %}</div>{% endif %}
+    <form method="post" action="/client/profile">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="form-grid">
+        <div class="field"><label for="first_name">Prénom</label><input type="text" id="first_name" name="first_name" value="{{ form.first_name }}" required maxlength="100" autocomplete="given-name"></div>
+        <div class="field"><label for="last_name">Nom</label><input type="text" id="last_name" name="last_name" value="{{ form.last_name }}" required maxlength="100" autocomplete="family-name"></div>
+        <div class="field"><label for="company">Société</label><input type="text" id="company" name="company" value="{{ form.company }}" maxlength="150" autocomplete="organization"></div>
+        <div class="field"><label for="vat_number">N° de TVA intracommunautaire</label><input type="text" id="vat_number" name="vat_number" value="{{ form.vat_number }}" maxlength="40" placeholder="FR12345678901"></div>
+        <div class="field full"><label for="address">Adresse</label><input type="text" id="address" name="address" value="{{ form.address }}" maxlength="255" autocomplete="street-address"></div>
+        <div class="field"><label for="zip">Code postal</label><input type="text" id="zip" name="zip" value="{{ form.zip }}" maxlength="20" autocomplete="postal-code"></div>
+        <div class="field"><label for="city">Ville</label><input type="text" id="city" name="city" value="{{ form.city }}" maxlength="100" autocomplete="address-level2"></div>
+        <div class="field"><label for="country">Pays</label>
+          <select id="country" name="country">
+            {% for c in countries %}<option value="{{ c.code }}" {% if c.code == form.country %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field"><label for="phone">Téléphone</label><input type="tel" id="phone" name="phone" value="{{ form.phone }}" maxlength="40" autocomplete="tel"></div>
+      </div>
+      <div class="card-footer"><button class="btn btn-primary" type="submit">Enregistrer</button></div>
+    </form>
+  </div>
+
+  <div class="stack">
+    <div class="card">
+      <div class="card-header"><h2>Adresse e-mail</h2>
+        {% if account.email_verified %}<span class="badge badge-success">Vérifiée</span>{% else %}<span class="badge badge-warning">Non vérifiée</span>{% endif %}
+      </div>
+      <p>Adresse actuelle : <strong>{{ account.email }}</strong></p>
+      {% if not account.email_verified %}
+      <form method="post" action="/client/verify/resend" class="mb-2">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <button class="btn btn-sm">Renvoyer le lien de vérification</button>
+      </form>
+      {% endif %}
+      <form method="post" action="/client/profile/email">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <div class="field"><label for="new_email">Nouvelle adresse e-mail</label><input type="email" id="new_email" name="new_email" required autocomplete="email"></div>
+        <div class="field"><label for="email_password">Mot de passe actuel</label><input type="password" id="email_password" name="password" required autocomplete="current-password">
+          <div class="help">Par sécurité, confirmez votre mot de passe. Un lien de vérification sera envoyé à la nouvelle adresse.</div></div>
+        <button class="btn" type="submit">Changer d'adresse</button>
+      </form>
+    </div>
+    <div class="card">
+      <div class="card-header"><h2>Compte</h2></div>
+      <dl class="kv">
+        <dt>Client n°</dt><dd>{{ account.id }}</dd>
+        <dt>Membre depuis</dt><dd>{{ account.created_at | date_fr }}</dd>
+        <dt>Crédit</dt><dd>{{ account.credit | money(symbol=currency) }}</dd>
+      </dl>
+    </div>
+  </div>
+</div>
+{% endblock content %}
