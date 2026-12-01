@@ -1,0 +1,14 @@
+# Ne pas envoyer au démon Docker
+target/
+.git/
+.github/
+.env
+.env.*
+!.env.example
+uploads/
+themes/_overrides/
+*.log
+*.sql
+*.sql.gz
+docker-compose.override.yml
+Caddyfile
