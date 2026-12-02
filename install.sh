@@ -22,6 +22,7 @@
 #    OXIBILL_DOMAIN          domaine public (ex : billing.example.com) — facultatif
 #    OXIBILL_NO_DOMAIN=1     installer sans domaine : site en HTTP sur l'IP du serveur
 #    OXIBILL_PUBLIC_IP       IP publique à utiliser sans domaine (défaut : détectée)
+#    OXIBILL_HTTP_PORT       port HTTP sans domaine (défaut : 80 ; ex. 8080 → http://IP:8080)
 #    OXIBILL_LE_EMAIL        e-mail Let's Encrypt (seulement avec un domaine)
 #    OXIBILL_ADMIN_EMAIL     e-mail du premier administrateur
 #    OXIBILL_ADMIN_PASSWORD  mot de passe du premier administrateur (10 caractères min.)
@@ -232,7 +233,7 @@ services:
     depends_on:
       - oxibill
     ports:
-      - "80:80"
+      - "${HTTP_PORT:-80}:80"
 __HTTPS_PORTS__
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
@@ -260,7 +261,7 @@ EOF
 
 write_caddyfile() {
   if [[ -z ${DOMAIN:-} ]]; then
-    # Sans domaine : HTTP simple sur le port 80, toutes adresses (accès par http://IP).
+    # Sans domaine : HTTP simple (port HTTP_PORT de l'hôte → 80 du conteneur), accès par http://IP[:PORT].
     cat >"$OXIBILL_DIR/Caddyfile" <<EOF
 # Généré par install.sh — mode sans domaine (HTTP sur l'IP du serveur).
 # Pour passer en HTTPS avec un domaine : relancez install.sh et choisissez « Configurer le nom de domaine ».
@@ -312,6 +313,7 @@ OXIBILL_TAG=${OXIBILL_TAG}
 OXIBILL_DOMAIN=${DOMAIN}
 ACME_EMAIL=${LE_EMAIL:-}
 PUBLIC_IP=${PUBLIC_IP:-}
+HTTP_PORT=${HTTP_PORT:-80}
 APP_URL=${SITE_URL}
 APP_KEY=${APP_KEY}
 POSTGRES_PASSWORD=${PG_PASSWORD}
@@ -340,9 +342,10 @@ detect_ip() {
   printf '%s' "$ip"
 }
 
-# Demande le domaine (facultatif). Remplit DOMAIN, LE_EMAIL, PUBLIC_IP, SITE_URL.
+# Demande le domaine (facultatif). Remplit DOMAIN, LE_EMAIL, PUBLIC_IP, HTTP_PORT, SITE_URL.
 ask_domain() {
   DOMAIN="${OXIBILL_DOMAIN:-}"; LE_EMAIL="${OXIBILL_LE_EMAIL:-}"; PUBLIC_IP="${OXIBILL_PUBLIC_IP:-}"
+  HTTP_PORT="${OXIBILL_HTTP_PORT:-}"
   if [[ -z $DOMAIN && ${OXIBILL_NO_DOMAIN:-0} != 1 ]]; then
     if has_tty; then
       info "Pas encore de nom de domaine ? Laissez vide : le site sera accessible sur http://IP-du-serveur"
@@ -362,13 +365,24 @@ ask_domain() {
     fi
     [[ -n $PUBLIC_IP ]] || die "Adresse IP publique non détectée : précisez OXIBILL_PUBLIC_IP."
     [[ $PUBLIC_IP =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "Adresse IP invalide : $PUBLIC_IP"
+    if [[ -z $HTTP_PORT ]]; then
+      local def_port=${CURRENT_HTTP_PORT:-80}
+      if has_tty; then read -r -p "Port HTTP du site (ex : 8080 si le 80 est déjà pris) [${def_port}] : " HTTP_PORT <"$TTY" || HTTP_PORT=""; fi
+      HTTP_PORT=${HTTP_PORT:-$def_port}
+    fi
+    [[ $HTTP_PORT =~ ^[0-9]{1,5}$ ]] || die "Port invalide : $HTTP_PORT"
+    HTTP_PORT=$((10#$HTTP_PORT))
+    if ((HTTP_PORT < 1 || HTTP_PORT > 65535)); then die "Port invalide : $HTTP_PORT"; fi
     LE_EMAIL=""
-    SITE_URL="http://${PUBLIC_IP}"
+    if [[ $HTTP_PORT == 80 ]]; then SITE_URL="http://${PUBLIC_IP}"; else SITE_URL="http://${PUBLIC_IP}:${HTTP_PORT}"; fi
     warn "Sans domaine, le site est en HTTP (non chiffré) : à réserver aux tests ou à un réseau de confiance."
     warn "Les paiements Stripe/PayPal exigent en pratique un domaine en HTTPS."
     return
   fi
   [[ $DOMAIN =~ ^([a-z0-9-]+\.)+([a-z]{2,}|xn--[a-z0-9-]+)$ ]] || die "Domaine invalide : $DOMAIN"
+  # Let's Encrypt valide le domaine sur les ports 80/443 : pas de port personnalisé avec un domaine.
+  [[ -z $HTTP_PORT || $HTTP_PORT == 80 ]] || warn "Avec un domaine, le site utilise les ports 80 et 443 (exigés pour le certificat HTTPS) : port $HTTP_PORT ignoré."
+  HTTP_PORT=80
   ask LE_EMAIL "E-mail pour Let's Encrypt (certificat HTTPS)"
   [[ $LE_EMAIL == *@*.* ]] || die "E-mail Let's Encrypt invalide."
   SITE_URL="https://${DOMAIN}"
@@ -567,7 +581,7 @@ do_install() {
 
   echo; info "${C_BOLD}Configuration${C_RESET}"
   ask_domain
-  if [[ -n $DOMAIN ]]; then check_ports 80 443; else check_ports 80; fi
+  if [[ -n $DOMAIN ]]; then check_ports 80 443; else check_ports "$HTTP_PORT"; fi
   ADMIN_EMAIL="${OXIBILL_ADMIN_EMAIL:-}"; ADMIN_PASSWORD="${OXIBILL_ADMIN_PASSWORD:-}"
   ask ADMIN_EMAIL "E-mail du compte administrateur" "${LE_EMAIL:-}"
   [[ $ADMIN_EMAIL == *@*.* ]] || die "E-mail administrateur invalide."
@@ -629,11 +643,11 @@ do_domain() {
   local current; current=$(env_get OXIBILL_DOMAIN)
   info "Actuellement : $(env_get APP_URL)"
   if [[ -z ${OXIBILL_DOMAIN:-} && ${OXIBILL_NO_DOMAIN:-0} != 1 ]] && has_tty; then
-    read -r -p "Nouveau nom de domaine (vide = accès par IP en HTTP) [${current:-aucun}] : " OXIBILL_DOMAIN <"$TTY" || true
+    read -r -p "Nouveau nom de domaine (vide = accès par IP en HTTP, port au choix) [${current:-aucun}] : " OXIBILL_DOMAIN <"$TTY" || true
     if [[ -z $OXIBILL_DOMAIN ]]; then
       if [[ -z $current ]]; then
         OXIBILL_NO_DOMAIN=1
-      elif confirm "Retirer le domaine $current et revenir à http://IP ?"; then
+      elif confirm "Retirer le domaine $current et revenir à http://IP[:PORT] ?"; then
         OXIBILL_NO_DOMAIN=1
       else
         OXIBILL_DOMAIN=$current
@@ -642,8 +656,10 @@ do_domain() {
   fi
   [[ -n ${OXIBILL_LE_EMAIL:-} ]] || OXIBILL_LE_EMAIL=$(env_get ACME_EMAIL)
   [[ -n ${OXIBILL_PUBLIC_IP:-} ]] || OXIBILL_PUBLIC_IP=$(env_get PUBLIC_IP)
+  CURRENT_HTTP_PORT=$(env_get HTTP_PORT)
   ask_domain
-  if [[ -n $DOMAIN ]]; then check_ports 80 443; fi
+  if [[ -n $DOMAIN ]]; then check_ports 80 443; else check_ports "$HTTP_PORT"; fi
+  env_set HTTP_PORT "$HTTP_PORT"
   env_set OXIBILL_DOMAIN "$DOMAIN"
   env_set ACME_EMAIL "${LE_EMAIL:-}"
   env_set PUBLIC_IP "${PUBLIC_IP:-}"
@@ -738,7 +754,7 @@ menu() {
   has_tty || die "Aucun terminal disponible : précisez OXIBILL_ACTION=install | update | domain | backup | uninstall | info | reset-admin."
   echo "  1) Installer"
   echo "  2) Mettre à jour"
-  echo "  3) Configurer le nom de domaine (ajouter / changer / retirer)"
+  echo "  3) Nom de domaine ou IP:port (ajouter / changer / retirer)"
   echo "  4) Sauvegarder la base et les fichiers"
   echo "  5) Désinstaller"
   echo "  6) Afficher les accès / réinitialiser le mot de passe admin"
