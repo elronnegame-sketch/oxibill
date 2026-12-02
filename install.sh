@@ -21,7 +21,7 @@
 #    OXIBILL_ACTION          install | update | domain | backup | uninstall | info | reset-admin (=> pas de menu)
 #    OXIBILL_DOMAIN          domaine public (ex : billing.example.com) — facultatif
 #    OXIBILL_NO_DOMAIN=1     installer sans domaine : site en HTTP sur l'IP du serveur
-#    OXIBILL_PUBLIC_IP       IP publique à utiliser sans domaine (défaut : détectée)
+#    OXIBILL_PUBLIC_IP       IP à utiliser sans domaine (défaut : IP locale du serveur, ex. 192.168.1.42)
 #    OXIBILL_HTTP_PORT       port HTTP sans domaine (défaut : 80 ; ex. 8080 → http://IP:8080)
 #    OXIBILL_LE_EMAIL        e-mail Let's Encrypt (seulement avec un domaine)
 #    OXIBILL_ADMIN_EMAIL     e-mail du premier administrateur
@@ -335,11 +335,17 @@ env_set() { # env_set CLÉ VALEUR (ajoute ou remplace)
   fi
 }
 
+# IP de ce serveur sur son réseau (celle de l'interface de sortie : 192.168.x.x sur un NAS / réseau local).
 detect_ip() {
   local ip
-  ip=$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || true)
+  ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}' || true)
   [[ -n $ip ]] || ip=$(hostname -I 2>/dev/null | awk '{print $1}')
   printf '%s' "$ip"
+}
+
+# IP publique (celle de la box / du routeur vue depuis Internet).
+detect_public_ip() {
+  curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || true
 }
 
 # Demande le domaine (facultatif). Remplit DOMAIN, LE_EMAIL, PUBLIC_IP, HTTP_PORT, SITE_URL.
@@ -358,12 +364,18 @@ ask_domain() {
   DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}"; DOMAIN="${DOMAIN,,}"
   if [[ -z $DOMAIN ]]; then
     if [[ -z $PUBLIC_IP ]]; then
-      local detected; detected=$(detect_ip)
-      # En interactif, on fait confirmer l'IP détectée (hostname -I peut donner une IP privée).
-      if has_tty; then read -r -p "Adresse IP publique du serveur [${detected:-?}] : " PUBLIC_IP <"$TTY" || PUBLIC_IP=""; fi
-      PUBLIC_IP=${PUBLIC_IP:-$detected}
+      local detected pub def_ip
+      detected=$(detect_ip)
+      def_ip=${CURRENT_IP:-$detected}
+      if has_tty; then
+        pub=$(detect_public_ip)
+        info "IP locale de ce serveur : ${detected:-?} (accès depuis votre réseau)"
+        [[ -z $pub || $pub == "$detected" ]] || info "IP publique (box/routeur) : $pub (accès depuis Internet : redirection de port nécessaire sur la box)"
+        read -r -p "Adresse IP à utiliser pour le site [${def_ip:-?}] : " PUBLIC_IP <"$TTY" || PUBLIC_IP=""
+      fi
+      PUBLIC_IP=${PUBLIC_IP:-$def_ip}
     fi
-    [[ -n $PUBLIC_IP ]] || die "Adresse IP publique non détectée : précisez OXIBILL_PUBLIC_IP."
+    [[ -n $PUBLIC_IP ]] || die "Adresse IP non détectée : précisez OXIBILL_PUBLIC_IP."
     [[ $PUBLIC_IP =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "Adresse IP invalide : $PUBLIC_IP"
     if [[ -z $HTTP_PORT ]]; then
       local def_port=${CURRENT_HTTP_PORT:-80}
@@ -388,7 +400,7 @@ ask_domain() {
   SITE_URL="https://${DOMAIN}"
   # Vérification DNS (avertissement seulement : Caddy réessaiera).
   local ip_pub ip_dns
-  ip_pub=$(detect_ip)
+  ip_pub=$(detect_public_ip)
   ip_dns=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk 'NR==1{print $1}' || true)
   if [[ -n $ip_pub && $ip_dns != "$ip_pub" ]]; then
     warn "Le domaine $DOMAIN pointe vers « ${ip_dns:-aucune IP} » mais ce serveur est $ip_pub : le certificat HTTPS échouera tant que le DNS n'est pas à jour."
@@ -655,7 +667,8 @@ do_domain() {
     fi
   fi
   [[ -n ${OXIBILL_LE_EMAIL:-} ]] || OXIBILL_LE_EMAIL=$(env_get ACME_EMAIL)
-  [[ -n ${OXIBILL_PUBLIC_IP:-} ]] || OXIBILL_PUBLIC_IP=$(env_get PUBLIC_IP)
+  # Valeurs actuelles proposées par défaut (mais redemandées : on peut changer d'IP ou de port).
+  CURRENT_IP=$(env_get PUBLIC_IP)
   CURRENT_HTTP_PORT=$(env_get HTTP_PORT)
   ask_domain
   if [[ -n $DOMAIN ]]; then check_ports 80 443; else check_ports "$HTTP_PORT"; fi
