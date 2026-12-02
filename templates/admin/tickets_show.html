@@ -10,7 +10,7 @@
 .msg.staff{border-left:4px solid var(--primary)}
 .msg.client{border-left:4px solid var(--warning)}
 .ticket-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start}
-@media (max-width:960px){.ticket-layout{grid-template-columns:1fr}}
+@media (max-width:960px){.ticket-layout{grid-template-columns:minmax(0,1fr)}}.ticket-layout>*{min-width:0}
 </style>
 {% endblock head %}
 {% block content %}

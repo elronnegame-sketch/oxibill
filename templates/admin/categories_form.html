@@ -6,7 +6,7 @@
   <div><h1>{% if is_new %}Nouvelle catégorie{% else %}{{ cat.name }}{% endif %}</h1></div>
   <a class="btn btn-ghost" href="/admin/categories">← Catégories</a>
 </div>
-<div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(240px,1fr);align-items:start">
+<div class="grid grid-side">
 <form method="post" action="{% if is_new %}/admin/categories{% else %}/admin/categories/{{ cat.id }}{% endif %}" class="card">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   <div class="form-grid">

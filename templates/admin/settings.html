@@ -81,7 +81,7 @@
 </div>
 
 <div class="tab-panel" id="tab-mail">
-<div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(260px,1fr);align-items:start;max-width:1100px">
+<div class="grid grid-side" style="max-width:1100px">
 <form method="post" action="/admin/settings/mail" class="card">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   <div class="card-header"><h3>Serveur SMTP</h3><label class="check"><input type="checkbox" name="enabled" value="1" {% if mail.enabled %}checked{% endif %}> Envoi activé</label></div>

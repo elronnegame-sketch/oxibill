@@ -75,7 +75,7 @@
         <option value="assigned" {% if status == "assigned" %}selected{% endif %}>Attribuées</option>
         <option value="reserved" {% if status == "reserved" %}selected{% endif %}>Réservées</option>
       </select>
-      <input type="search" name="q" value="{{ q }}" placeholder="IP, rDNS, MAC, note, client, n° service" style="width:260px">
+      <input type="search" name="q" value="{{ q }}" placeholder="IP, rDNS, MAC, note, client, n° service" style="width:260px;max-width:100%">
       <button class="btn btn-sm">Filtrer</button>
       {% if q or status %}<a class="btn btn-ghost btn-sm" href="/admin/ip-pools/{{ pool.id }}">Réinitialiser</a>{% endif %}
     </form>
