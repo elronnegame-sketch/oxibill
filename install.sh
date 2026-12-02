@@ -18,7 +18,7 @@
 #    OXIBILL_REPO            dépôt GitHub « owner/nom » (image ghcr.io/<repo>, URL raw)
 #    OXIBILL_TAG             tag de l'image (défaut : latest ; à la mise à jour, remplace celui du .env)
 #    OXIBILL_DIR             dossier d'installation (défaut : /opt/oxibill)
-#    OXIBILL_ACTION          install | update | domain | backup | uninstall (=> pas de menu)
+#    OXIBILL_ACTION          install | update | domain | backup | uninstall | info | reset-admin (=> pas de menu)
 #    OXIBILL_DOMAIN          domaine public (ex : billing.example.com) — facultatif
 #    OXIBILL_NO_DOMAIN=1     installer sans domaine : site en HTTP sur l'IP du serveur
 #    OXIBILL_PUBLIC_IP       IP publique à utiliser sans domaine (défaut : détectée)
@@ -501,6 +501,57 @@ ensure_admin() {
   ((${#ADMIN_PASSWORD} >= 10)) || die "Mot de passe administrateur trop court (10 caractères minimum)."
   create_admin "$ADMIN_EMAIL" "$ADMIN_PASSWORD"
   set_site_url "$(env_get APP_URL)"
+  CREATED_EMAIL=$ADMIN_EMAIL; CREATED_PASSWORD=$ADMIN_PASSWORD
+}
+
+# Récapitulatif affiché à la fin de chaque action : adresse du site, compte(s) admin.
+print_summary() { # print_summary [EMAIL_CRÉÉ MOT_DE_PASSE_CRÉÉ]
+  local url admins
+  url=$(env_get APP_URL); url=${url%/}
+  admins=$(dc exec -T postgres psql -tAq -U oxibill -d oxibill -c \
+    "SELECT string_agg(email, ', ' ORDER BY id) FROM users WHERE role = 'admin'" 2>/dev/null || true)
+  admins=${admins//$'\r'/}; admins=${admins//$'\n'/}
+  echo
+  printf '%s%s════════════════════════════════════════════════════════%s\n' "$C_GREEN" "$C_BOLD" "$C_RESET"
+  printf '  %sOxibill est prêt !%s\n\n' "$C_BOLD" "$C_RESET"
+  printf '  Site            : %s\n' "${url:-?}"
+  printf '  Espace client   : %s/login\n' "${url:-?}"
+  printf '  Administration  : %s/admin\n' "${url:-?}"
+  printf '  Administrateur  : %s\n' "${admins:-aucun (menu 6 pour en créer un)}"
+  if [[ -n ${2:-} ]]; then
+    printf '  Mot de passe    : %s\n' "$2"
+    printf '  %s(notez-le : il ne sera plus jamais affiché)%s\n' "$C_YELLOW" "$C_RESET"
+  else
+    printf '  Mot de passe    : celui choisi à l'"'"'installation (oublié ? menu 6)\n'
+  fi
+  printf '  Dossier         : %s  (fichier .env à sauvegarder !)\n\n' "$OXIBILL_DIR"
+  printf '  Prochaines étapes : Paramètres → E-mail / Paiements, puis Serveurs & panels.\n'
+  printf '  Relancez ce script pour : mettre à jour, ajouter un domaine, sauvegarder…\n'
+  if [[ -z $(env_get OXIBILL_DOMAIN) ]]; then
+    printf '  Domaine plus tard : menu 3 « Configurer le nom de domaine » (HTTPS auto).\n'
+  fi
+  printf '%s%s════════════════════════════════════════════════════════%s\n' "$C_GREEN" "$C_BOLD" "$C_RESET"
+}
+
+do_reset_admin() {
+  check_root
+  [[ -f $OXIBILL_DIR/.env ]] || die "Aucune installation trouvée dans $OXIBILL_DIR."
+  has_tty || [[ -n ${OXIBILL_ADMIN_EMAIL:-} && -n ${OXIBILL_ADMIN_PASSWORD:-} ]] \
+    || die "Précisez OXIBILL_ADMIN_EMAIL et OXIBILL_ADMIN_PASSWORD."
+  ensure_postgres || die "PostgreSQL ne démarre pas."
+  local first
+  first=$(dc exec -T postgres psql -tAq -U oxibill -d oxibill -c \
+    "SELECT email FROM users WHERE role = 'admin' ORDER BY id LIMIT 1" 2>/dev/null || true)
+  first=${first//[$'\r\n']/}
+  ADMIN_EMAIL="${OXIBILL_ADMIN_EMAIL:-}"; ADMIN_PASSWORD="${OXIBILL_ADMIN_PASSWORD:-}"
+  ask ADMIN_EMAIL "E-mail de l'administrateur (existant ou nouveau)" "${first:-$(env_get ACME_EMAIL)}"
+  [[ $ADMIN_EMAIL == *@*.* ]] || die "E-mail invalide."
+  ask_secret ADMIN_PASSWORD "Nouveau mot de passe (10 caractères min.)"
+  ((${#ADMIN_PASSWORD} >= 10)) || die "Mot de passe trop court (10 caractères minimum)."
+  dc up -d oxibill >/dev/null 2>&1 || true
+  wait_healthy
+  create_admin "$ADMIN_EMAIL" "$ADMIN_PASSWORD"
+  print_summary "$ADMIN_EMAIL" "$ADMIN_PASSWORD"
 }
 
 # ----------------------------------------------------------------- actions
@@ -539,19 +590,7 @@ do_install() {
   create_admin "$ADMIN_EMAIL" "$ADMIN_PASSWORD"
   set_site_url "$SITE_URL"
 
-  echo
-  printf '%s%s════════════════════════════════════════════════════════%s\n' "$C_GREEN" "$C_BOLD" "$C_RESET"
-  printf '  %sOxibill est installé !%s\n\n' "$C_BOLD" "$C_RESET"
-  printf '  Site            : %s\n' "$SITE_URL"
-  printf '  Administration  : %s/admin\n' "$SITE_URL"
-  printf '  Administrateur  : %s\n' "$ADMIN_EMAIL"
-  printf '  Dossier         : %s  (fichier .env à sauvegarder !)\n\n' "$OXIBILL_DIR"
-  printf '  Prochaines étapes : Paramètres → E-mail / Paiements, puis Serveurs & panels.\n'
-  printf '  Mise à jour : relancez ce script et choisissez « Mettre à jour ».\n'
-  if [[ -z $DOMAIN ]]; then
-    printf '  Domaine plus tard : relancez ce script → « Configurer le nom de domaine » (HTTPS auto).\n'
-  fi
-  printf '%s%s════════════════════════════════════════════════════════%s\n' "$C_GREEN" "$C_BOLD" "$C_RESET"
+  print_summary "$ADMIN_EMAIL" "$ADMIN_PASSWORD"
 }
 
 do_update() {
@@ -581,6 +620,7 @@ do_update() {
   ensure_admin
   docker image prune -f >/dev/null 2>&1 || true
   ok "Mise à jour terminée ($(env_get OXIBILL_REPO):$(env_get OXIBILL_TAG))."
+  print_summary "${CREATED_EMAIL:-}" "${CREATED_PASSWORD:-}"
 }
 
 do_domain() {
@@ -695,12 +735,13 @@ do_uninstall() {
 }
 
 menu() {
-  has_tty || die "Aucun terminal disponible : précisez OXIBILL_ACTION=install | update | domain | backup | uninstall."
+  has_tty || die "Aucun terminal disponible : précisez OXIBILL_ACTION=install | update | domain | backup | uninstall | info | reset-admin."
   echo "  1) Installer"
   echo "  2) Mettre à jour"
   echo "  3) Configurer le nom de domaine (ajouter / changer / retirer)"
   echo "  4) Sauvegarder la base et les fichiers"
   echo "  5) Désinstaller"
+  echo "  6) Afficher les accès / réinitialiser le mot de passe admin"
   echo "  0) Quitter"
   local choice=""
   ask choice "Votre choix" "1"
@@ -710,6 +751,11 @@ menu() {
     3) do_domain ;;
     4) do_backup || die "Sauvegarde échouée." ;;
     5) do_uninstall ;;
+    6) if [[ -f $OXIBILL_DIR/.env ]] && ! confirm "Changer le mot de passe d'un administrateur ? (non = juste afficher les accès)"; then
+         print_summary
+       else
+         do_reset_admin
+       fi ;;
     0) exit 0 ;;
     *) die "Choix invalide." ;;
   esac
@@ -723,8 +769,10 @@ main() {
     domain) do_domain ;;
     backup) do_backup || die "Sauvegarde échouée." ;;
     uninstall) do_uninstall ;;
+    info) [[ -f $OXIBILL_DIR/.env ]] || die "Aucune installation trouvée dans $OXIBILL_DIR."; print_summary ;;
+    reset-admin) do_reset_admin ;;
     "") menu ;;
-    *) die "Action inconnue : ${OXIBILL_ACTION:-$1} (install | update | domain | backup | uninstall)" ;;
+    *) die "Action inconnue : ${OXIBILL_ACTION:-$1} (install | update | domain | backup | uninstall | info | reset-admin)" ;;
   esac
 }
 
