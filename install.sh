@@ -542,7 +542,7 @@ print_summary() { # print_summary [EMAIL_CRÉÉ MOT_DE_PASSE_CRÉÉ]
   printf '  Prochaines étapes : Paramètres → E-mail / Paiements, puis Serveurs & panels.\n'
   printf '  Relancez ce script pour : mettre à jour, ajouter un domaine, sauvegarder…\n'
   if [[ -z $(env_get OXIBILL_DOMAIN) ]]; then
-    printf '  Domaine plus tard : menu 3 « Configurer le nom de domaine » (HTTPS auto).\n'
+    printf '  Changer de port ou ajouter un domaine (HTTPS auto) : menu 3 « Nom de domaine ou IP:port ».\n'
   fi
   printf '%s%s════════════════════════════════════════════════════════%s\n' "$C_GREEN" "$C_BOLD" "$C_RESET"
 }
