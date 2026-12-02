@@ -82,9 +82,10 @@ async fn stripe_webhook(State(state): State<AppState>, headers: HeaderMap, body:
         tracing::warn!("webhook Stripe sans invoice_id");
         return (StatusCode::OK, "sans facture").into_response();
     };
-    let cents = obj.get("amount_total").and_then(|v| v.as_i64()).unwrap_or(0);
-    let amount = calc::from_cents(cents);
     let currency = obj.get("currency").and_then(|v| v.as_str()).unwrap_or("").to_uppercase();
+    let minor = obj.get("amount_total").and_then(|v| v.as_i64()).unwrap_or(0);
+    // amount_total est dans l'unité mineure de la devise (0, 2 ou 3 décimales selon Stripe).
+    let amount = calc::from_minor(minor, &currency);
     let external = obj
         .get("payment_intent")
         .and_then(|v| v.as_str())
@@ -110,12 +111,16 @@ async fn record_gateway_payment(
     currency: &str,
     raw: Value,
 ) -> anyhow::Result<()> {
-    let inv = sqlx::query_as::<_, Invoice>("SELECT * FROM invoices WHERE id=$1")
+    let Some(inv) = sqlx::query_as::<_, Invoice>("SELECT * FROM invoices WHERE id=$1")
         .bind(invoice_id)
         .fetch_optional(&state.db)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("facture {invoice_id} introuvable"))?;
-    if !currency.is_empty() && !currency.eq_ignore_ascii_case(&inv.currency) {
+    else {
+        // Facture supprimée / inconnue : inutile de faire rejouer l'événement indéfiniment par la passerelle.
+        tracing::error!("paiement {gateway} {external_id} ({amount} {currency}) pour une facture {invoice_id} introuvable : à traiter manuellement");
+        return Ok(());
+    };
+    if !currency.eq_ignore_ascii_case(&inv.currency) {
         anyhow::bail!("devise {currency} différente de la facture ({})", inv.currency);
     }
     if amount <= Decimal::ZERO {

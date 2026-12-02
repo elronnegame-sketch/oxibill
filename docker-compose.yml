@@ -5,6 +5,7 @@
 #   docker compose pull && docker compose up -d
 #
 # Pour compiler l'image localement au lieu d'utiliser GHCR : docker compose up -d --build
+# Image GHCR : OXIBILL_REPO doit être en minuscules (ex. mon-pseudo/oxibill).
 name: oxibill
 
 services:
@@ -37,10 +38,12 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U oxibill -d oxibill"]
-      interval: 10s
+      # En TCP : pendant l'initialisation, le serveur temporaire n'écoute que sur le socket Unix.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U oxibill -d oxibill"]
+      interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 20
+      start_period: 30s
     networks: [internal]
 
   caddy:
@@ -54,7 +57,8 @@ services:
       - "443:443/udp"
     environment:
       OXIBILL_DOMAIN: ${OXIBILL_DOMAIN:-localhost}
-      ACME_EMAIL: ${ACME_EMAIL:-}
+      # Obligatoire : un Caddyfile avec « email » vide est refusé par Caddy.
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL manquant dans .env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

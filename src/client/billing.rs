@@ -55,7 +55,11 @@ async fn list(State(state): State<AppState>, AuthUser(user, ctx): AuthUser, Quer
     .fetch_all(&state.db)
     .await?;
     let (unpaid_count, unpaid_total): (i64, Option<Decimal>) =
-        sqlx::query_as("SELECT COUNT(*), SUM(total) FROM invoices WHERE user_id=$1 AND status='unpaid'")
+        sqlx::query_as(
+            "SELECT COUNT(*), SUM(i.total - COALESCE((SELECT SUM(t.amount) FROM transactions t \
+             WHERE t.invoice_id=i.id AND t.status IN ('completed','refunded')),0)) \
+             FROM invoices i WHERE i.user_id=$1 AND i.status='unpaid'",
+        )
             .bind(user.id)
             .fetch_one(&state.db)
             .await?;

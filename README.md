@@ -64,7 +64,7 @@ Il pilote **Proxmox VE**, **Virtualizor**, **Pterodactyl** et **FeatherPanel**, 
 ## Installation rapide (une ligne)
 
 Prérequis :
-- un serveur **Debian 11/12** ou **Ubuntu 22.04/24.04** (amd64 ou arm64), avec un accès root ;
+- un serveur **Debian 11/12/13** ou **Ubuntu 22.04/24.04** (amd64 ou arm64), avec un accès root ;
 - **facultatif** : un nom de domaine dont l'enregistrement **A** (et éventuellement AAAA) pointe vers ce serveur ;
 - le port **80** libre (et **443** avec un domaine).
 
@@ -74,7 +74,7 @@ du menu, qui active le HTTPS automatiquement, sans réinstaller ni perdre de don
 convient aux tests : les paiements Stripe/PayPal et les cookies sécurisés demandent en pratique un domaine en HTTPS.
 
 ```bash
-bash <(curl -sSL https://raw.githubusercontent.com/elronnegame-sketch/oxibill/main/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/elronnegame-sketch/oxibill/main/install.sh)
 ```
 
 Le script affiche un menu :
@@ -82,15 +82,15 @@ Le script affiche un menu :
 | Choix | Action |
 |---|---|
 | 1 | **Installer** : installe Docker et le plugin Compose si besoin, demande le domaine (facultatif), l'e-mail Let's Encrypt et le compte administrateur, génère `APP_KEY` et le mot de passe PostgreSQL, écrit `/opt/oxibill/{.env,docker-compose.yml,Caddyfile}`, démarre les conteneurs puis crée l'administrateur |
-| 2 | **Mettre à jour** : sauvegarde la base, télécharge la nouvelle image et redémarre |
+| 2 | **Mettre à jour** : sauvegarde la base, télécharge la nouvelle image et redémarre ; termine aussi une installation interrompue (crée l'administrateur s'il manque) |
 | 3 | **Configurer le nom de domaine** : ajoute un domaine (HTTPS automatique), en change, ou revient à l'accès par IP |
-| 4 | **Sauvegarder la base** : crée `/opt/oxibill/backups/oxibill-AAAAMMJJ-HHMMSS.sql.gz` (les 14 dernières sont conservées) |
-| 5 | **Désinstaller** : avec ou sans suppression des données |
+| 4 | **Sauvegarder** : crée `/opt/oxibill/backups/oxibill-AAAAMMJJ-HHMMSS.sql.gz` (base) et `oxibill-files-….tar.gz` (fichiers envoyés, templates personnalisés) ; les 14 dernières de chaque sont conservées |
+| 5 | **Désinstaller** : avec ou sans suppression des données (la suppression demande de taper `OUI`, ou `OXIBILL_PURGE=1`) |
 
 **Mode non interactif** (provisioning automatisé, Ansible…) :
 
 ```bash
-curl -sSLo install.sh https://raw.githubusercontent.com/elronnegame-sketch/oxibill/main/install.sh
+curl -fsSLo install.sh https://raw.githubusercontent.com/elronnegame-sketch/oxibill/main/install.sh
 OXIBILL_ACTION=install \
 OXIBILL_DOMAIN=billing.example.com \
 OXIBILL_LE_EMAIL=admin@example.com \
@@ -107,9 +107,20 @@ bash install.sh
 OXIBILL_ACTION=domain OXIBILL_DOMAIN=billing.example.com OXIBILL_LE_EMAIL=admin@example.com bash install.sh
 ```
 
-Autres variables : `OXIBILL_REPO` (dépôt de l'image, `elronnegame-sketch/oxibill` par défaut), `OXIBILL_TAG` (`latest`),
-`OXIBILL_DIR` (`/opt/oxibill`), `OXIBILL_PURGE=1` (pour la désinstallation), `OXIBILL_YES=1` (répond oui aux confirmations),
-`OXIBILL_SKIP_PORT_CHECK=1`, `OXIBILL_PUBLIC_IP` (IP à utiliser sans domaine, détectée sinon).
+Autres variables : `OXIBILL_REPO` (dépôt de l'image, `elronnegame-sketch/oxibill` par défaut), `OXIBILL_TAG` (`latest` ;
+à la mise à jour, remplace le tag du `.env`), `OXIBILL_DIR` (`/opt/oxibill`), `OXIBILL_PURGE=1` (désinstallation avec
+suppression des données), `OXIBILL_YES=1` (répond oui aux confirmations, **jamais** à la suppression des données),
+`OXIBILL_SKIP_PORT_CHECK=1`, `OXIBILL_PUBLIC_IP` (IP à utiliser sans domaine, détectée sinon), `OXIBILL_WAIT` (attente
+maximale du démarrage, 180 s), `OXIBILL_SKIP_BACKUP=1` (mise à jour sans sauvegarde préalable).
+
+En mode non interactif, un domaine dont le DNS ne pointe pas encore vers le serveur ne bloque pas l'installation
+(avertissement seulement : Caddy obtient le certificat dès que le DNS est à jour).
+
+**En cas d'échec au démarrage**, le script affiche l'état des conteneurs et la fin du journal d'Oxibill (il détecte
+tout de suite un conteneur qui redémarre en boucle). Une fois le problème corrigé, relancez le script et choisissez
+« Mettre à jour » : la configuration (`APP_KEY`, mot de passe PostgreSQL) est conservée et l'administrateur est créé
+s'il n'existe pas encore. Si vous avez supprimé `/opt/oxibill` sans désinstaller, l'installation refuse de réutiliser
+l'ancienne base (mot de passe différent) : restaurez l'ancien `.env`, ou relancez avec `OXIBILL_PURGE=1`.
 
 > **Sauvegardez le fichier `/opt/oxibill/.env`.** Sa clé `APP_KEY` chiffre les mots de passe des services.
 > Si vous la perdez, ces mots de passe ne peuvent plus être déchiffrés.
@@ -120,7 +131,7 @@ Autres variables : `OXIBILL_REPO` (dépôt de l'image, `elronnegame-sketch/oxibi
 
 ```bash
 git clone https://github.com/elronnegame-sketch/oxibill.git && cd oxibill
-cp .env.example .env              # renseignez OXIBILL_DOMAIN, ACME_EMAIL, APP_URL, APP_KEY, POSTGRES_PASSWORD
+cp .env.example .env              # renseignez OXIBILL_REPO (minuscules), OXIBILL_DOMAIN, ACME_EMAIL, APP_URL, APP_KEY, POSTGRES_PASSWORD
 cp Caddyfile.example Caddyfile
 sed -i "s/^APP_KEY=.*/APP_KEY=$(openssl rand -hex 32)/" .env
 sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env
@@ -344,15 +355,17 @@ Avec Docker, pour installer un thème, montez-le dans le conteneur. Par exemple,
 Avec l'installateur :
 
 ```bash
-bash <(curl -sSL https://raw.githubusercontent.com/elronnegame-sketch/oxibill/main/install.sh)   # choix 2 (choix 3 : domaine)
+bash <(curl -fsSL https://raw.githubusercontent.com/elronnegame-sketch/oxibill/main/install.sh)   # choix 2 (choix 3 : domaine)
 # ou
 OXIBILL_ACTION=update bash install.sh
 ```
 
 Manuellement : `cd /opt/oxibill && docker compose pull && docker compose up -d`.
-Les migrations s'appliquent au démarrage. Pour figer une version, définissez `OXIBILL_TAG=1.2.0` dans `.env`.
+Les migrations s'appliquent au démarrage. Pour figer une version : `OXIBILL_TAG=1.2.0 OXIBILL_ACTION=update bash install.sh`
+(ou `OXIBILL_TAG=1.2.0` dans `.env`). Tags publiés : `latest` (branche `main`), `sha-xxxxxxx`, et `1.2.0` / `1.2`
+pour chaque tag git `v1.2.0`.
 
-Pour sauvegarder la base : `OXIBILL_ACTION=backup bash install.sh`, ou bien :
+Pour sauvegarder la base et les fichiers : `OXIBILL_ACTION=backup bash install.sh`, ou bien :
 
 ```bash
 docker compose exec -T postgres pg_dump -U oxibill oxibill | gzip > oxibill.sql.gz

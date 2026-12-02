@@ -54,6 +54,25 @@ pub fn add_months(date: NaiveDate, months: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, d).unwrap_or(date)
 }
 
+/// Ajoute `months` mois en conservant le jour d'ancrage de la facturation (`anchor_day`, 1–31) :
+/// un service commandé le 31 passe au 28/02 puis revient au 31/03 (au lieu de rester bloqué au 28).
+/// L'ancre n'est retenue que si elle est cohérente avec `date` (même jour, ou dernier jour du mois
+/// quand l'ancre dépasse la longueur du mois) ; sinon (échéance modifiée à la main) on reprend le jour de `date`.
+pub fn add_months_anchored(date: NaiveDate, months: u32, anchor_day: Option<u32>) -> NaiveDate {
+    let anchor = effective_anchor(date, anchor_day);
+    let shifted = add_months(date, months);
+    let d = anchor.min(days_in_month(shifted.year(), shifted.month()));
+    NaiveDate::from_ymd_opt(shifted.year(), shifted.month(), d).unwrap_or(shifted)
+}
+
+/// Jour d'ancrage effectif pour `date` (voir `add_months_anchored`).
+pub fn effective_anchor(date: NaiveDate, anchor_day: Option<u32>) -> u32 {
+    match anchor_day.filter(|a| (1..=31).contains(a)) {
+        Some(a) if a.min(days_in_month(date.year(), date.month())) == date.day() => a,
+        _ => date.day(),
+    }
+}
+
 /// Retire `months` mois (même règle de fin de mois).
 #[allow(dead_code)]
 pub fn sub_months(date: NaiveDate, months: u32) -> NaiveDate {
@@ -212,14 +231,43 @@ pub fn fmt_money(d: Decimal, symbol: &str) -> String {
     format!("{}{},{} {}", if neg { "-" } else { "" }, grouped, frac, symbol)
 }
 
-/// Montant en centimes (Stripe).
-pub fn to_cents(d: Decimal) -> i64 {
-    (round2(d) * Decimal::ONE_HUNDRED).to_i64().unwrap_or(0)
+/// Devises « zéro décimale » de Stripe : le montant API est exprimé en unités (500 JPY -> 500).
+/// Source : https://docs.stripe.com/currencies#zero-decimal
+const STRIPE_ZERO_DECIMAL: &[&str] =
+    &["BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "VND", "VUV", "XAF", "XOF", "XPF"];
+/// Devises à trois décimales chez Stripe (montant × 1000, dernier chiffre obligatoirement 0).
+const STRIPE_THREE_DECIMAL: &[&str] = &["BHD", "JOD", "KWD", "OMR", "TND"];
+/// Cas particuliers Stripe : devises sans fractions mais transmises sur deux décimales (« 00 »).
+const STRIPE_WHOLE_TWO_DECIMAL: &[&str] = &["ISK", "UGX"];
+
+/// Nombre de décimales de l'unité mineure Stripe pour `currency` (insensible à la casse).
+pub fn stripe_exponent(currency: &str) -> u32 {
+    let c = currency.trim().to_ascii_uppercase();
+    if STRIPE_ZERO_DECIMAL.contains(&c.as_str()) {
+        0
+    } else if STRIPE_THREE_DECIMAL.contains(&c.as_str()) {
+        3
+    } else {
+        2
+    }
 }
 
-/// Centimes -> Decimal.
-pub fn from_cents(c: i64) -> Decimal {
-    Decimal::new(c, 2)
+/// Montant -> unité mineure Stripe. Pour les devises sans fractions (JPY, ISK, UGX…), le montant
+/// est arrondi à l'unité supérieure afin que la facture soit soldée (l'éventuel excédent < 1 unité
+/// part en crédit) ; pour les devises à 3 décimales, le montant (déjà à 2 décimales) se termine par 0.
+pub fn to_minor(d: Decimal, currency: &str) -> i64 {
+    let c = currency.trim().to_ascii_uppercase();
+    let exp = stripe_exponent(&c);
+    let mut v = round2(d);
+    if exp == 0 || STRIPE_WHOLE_TWO_DECIMAL.contains(&c.as_str()) {
+        v = v.ceil();
+    }
+    (v * Decimal::from(10i64.pow(exp))).round().to_i64().unwrap_or(0)
+}
+
+/// Unité mineure Stripe -> montant.
+pub fn from_minor(m: i64, currency: &str) -> Decimal {
+    Decimal::new(m, stripe_exponent(currency))
 }
 
 #[cfg(test)]
@@ -270,6 +318,31 @@ mod tests {
         assert_eq!(sub_months(d(2026, 1, 15), 1), d(2025, 12, 15));
         assert_eq!(add_cycle(d(2026, 1, 1), "quarterly"), Some(d(2026, 4, 1)));
         assert_eq!(add_cycle(d(2026, 1, 1), "onetime"), None);
+    }
+
+    #[test]
+    fn months_anchored_no_drift() {
+        // 31/01 -> 28/02 -> 31/03 -> 30/04 -> 31/05 (pas de dérive vers le 28)
+        let a = Some(31);
+        let mut x = d(2026, 1, 31);
+        let mut seq = vec![];
+        for _ in 0..4 {
+            x = add_months_anchored(x, 1, a);
+            seq.push(x);
+        }
+        assert_eq!(seq, vec![d(2026, 2, 28), d(2026, 3, 31), d(2026, 4, 30), d(2026, 5, 31)]);
+        // année bissextile
+        assert_eq!(add_months_anchored(d(2028, 1, 31), 1, a), d(2028, 2, 29));
+        assert_eq!(add_months_anchored(d(2028, 2, 29), 1, a), d(2028, 3, 31));
+        // ancre 30 : 28/02 -> 30/03
+        assert_eq!(add_months_anchored(d(2026, 2, 28), 1, Some(30)), d(2026, 3, 30));
+        // ancre incohérente (échéance modifiée à la main au 15) : on suit la date
+        assert_eq!(add_months_anchored(d(2026, 2, 15), 1, a), d(2026, 3, 15));
+        // ancre 28 réelle : reste au 28
+        assert_eq!(add_months_anchored(d(2026, 2, 28), 1, Some(28)), d(2026, 3, 28));
+        // sans ancre = add_months
+        assert_eq!(add_months_anchored(d(2026, 2, 28), 1, None), d(2026, 3, 28));
+        assert_eq!(add_months_anchored(d(2026, 11, 30), 3, Some(31)), d(2027, 2, 28));
     }
 
     #[test]
@@ -324,7 +397,30 @@ mod tests {
         assert_eq!(fmt_money(dec!(1234.5), "€"), "1\u{202f}234,50 €");
         assert_eq!(fmt_money(dec!(0), "€"), "0,00 €");
         assert_eq!(fmt_money(dec!(-3.2), "€"), "-3,20 €");
-        assert_eq!(to_cents(dec!(12.345)), 1235);
-        assert_eq!(from_cents(1999), dec!(19.99));
+        assert_eq!(to_minor(dec!(12.345), "EUR"), 1235);
+        assert_eq!(from_minor(1999, "eur"), dec!(19.99));
+    }
+
+    #[test]
+    fn stripe_minor_units() {
+        // zéro décimale
+        assert_eq!(to_minor(dec!(500), "jpy"), 500);
+        assert_eq!(to_minor(dec!(1000.40), "JPY"), 1001); // arrondi supérieur : la facture est soldée
+        assert_eq!(from_minor(500, "jpy"), dec!(500));
+        for c in ["KRW", "VND", "CLP", "XAF", "XOF", "XPF", "BIF", "PYG"] {
+            assert_eq!(to_minor(dec!(1500), c), 1500, "{c}");
+            assert_eq!(from_minor(1500, c), dec!(1500), "{c}");
+        }
+        // ISK / UGX : sans fractions mais transmises sur deux décimales
+        assert_eq!(to_minor(dec!(5), "ISK"), 500);
+        assert_eq!(to_minor(dec!(5.20), "UGX"), 600);
+        assert_eq!(from_minor(500, "isk"), dec!(5));
+        // trois décimales
+        assert_eq!(to_minor(dec!(12.345), "KWD"), 12350);
+        assert_eq!(to_minor(dec!(1.5), "BHD") % 10, 0);
+        assert_eq!(from_minor(12350, "KWD"), dec!(12.35));
+        // deux décimales
+        assert_eq!(to_minor(dec!(10.99), "usd"), 1099);
+        assert_eq!(from_minor(1099, "USD"), dec!(10.99));
     }
 }

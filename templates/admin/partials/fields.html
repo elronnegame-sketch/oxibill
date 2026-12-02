@@ -13,7 +13,8 @@
     <label for="{{ name }}">{{ f.label }}{% if f.required %} <span class="text-danger">*</span>{% endif %}</label>
     {% if f.kind == "select" %}
       <select id="{{ name }}" name="{{ name }}">
-        {% if not f.required %}<option value="">—</option>{% endif %}
+        {% set has_empty = false %}{% for c in f.choices %}{% if c.0 == "" %}{% set_global has_empty = true %}{% endif %}{% endfor %}
+        {% if not f.required and not has_empty %}<option value="">—</option>{% endif %}
         {% for c in f.choices %}<option value="{{ c.0 }}" {% if value == c.0 %}selected{% endif %}>{{ c.1 }}</option>{% endfor %}
       </select>
     {% elif f.kind == "textarea" %}

@@ -175,6 +175,25 @@ pub(crate) fn display_name(svc: &Service) -> String {
     }
 }
 
+/// Message d'évènement présenté au client : les erreurs techniques des panels (hôtes internes,
+/// détails d'API, parfois des URL) ne sont visibles que par l'administration.
+fn client_event_message(action: &str, message: String) -> String {
+    if action.ends_with(".failed") || action.ends_with(".warning") {
+        "Incident technique : notre équipe a été informée.".into()
+    } else {
+        message
+    }
+}
+
+/// Identifiant de sauvegarde transmis par le navigateur (uuid, volid Proxmox…) : jeu de caractères
+/// restreint, sans « .. » (il est inséré dans des chemins d'API).
+fn valid_backup_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 255
+        && !id.contains("..")
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '/'))
+}
+
 fn svc_url(id: i64, tab: &str) -> String {
     if tab.is_empty() { format!("/client/services/{id}") } else { format!("/client/services/{id}#{tab}") }
 }
@@ -360,9 +379,13 @@ async fn show(State(state): State<AppState>, AuthUser(user, ctx): AuthUser, Path
     .bind(svc.user_id)
     .fetch_all(&state.db)
     .await?;
+    let admin_view = user.is_admin();
     let events: Vec<Value> = events
         .into_iter()
-        .map(|(a, m, t, who)| json!({ "action": a, "message": m, "at": t, "who": who }))
+        .map(|(a, m, t, who)| {
+            let m = if admin_view { m } else { client_event_message(&a, m) };
+            json!({ "action": a, "message": m, "at": t, "who": who })
+        })
         .collect();
 
     let owner: Option<(String, String)> = if svc.user_id != user.id {
@@ -798,6 +821,9 @@ async fn backup_create(State(state): State<AppState>, AuthUser(user, _ctx): Auth
 
 async fn backup_restore(State(state): State<AppState>, AuthUser(user, _ctx): AuthUser, Path((id, bid)): Path<(i64, String)>) -> JResult {
     let (svc, m, caps) = actionable_module(&state, &user, id).await?;
+    if !valid_backup_id(&bid) {
+        return Err(JsonErr::bad("Identifiant de sauvegarde invalide."));
+    }
     if !caps.backups {
         return Err(JsonErr::bad("Les sauvegardes ne sont pas disponibles pour ce service."));
     }
@@ -808,6 +834,9 @@ async fn backup_restore(State(state): State<AppState>, AuthUser(user, _ctx): Aut
 
 async fn backup_delete(State(state): State<AppState>, AuthUser(user, _ctx): AuthUser, Path((id, bid)): Path<(i64, String)>) -> JResult {
     let (svc, m, caps) = actionable_module(&state, &user, id).await?;
+    if !valid_backup_id(&bid) {
+        return Err(JsonErr::bad("Identifiant de sauvegarde invalide."));
+    }
     if !caps.backups {
         return Err(JsonErr::bad("Les sauvegardes ne sont pas disponibles pour ce service."));
     }
@@ -1107,5 +1136,17 @@ mod tests {
         assert!(valid_hostname("srv1.example.com"));
         assert!(!valid_hostname("-bad.example"));
         assert!(!valid_hostname("bad_name"));
+    }
+
+    #[test]
+    fn sauvegardes_et_evenements() {
+        assert!(valid_backup_id("0b6c3f2e-1d2a-4c4b-9a39-3b8f1f0e6a11"));
+        assert!(valid_backup_id("local:backup/vzdump-qemu-101-2024_01_01-00_00_00.vma.zst"));
+        assert!(!valid_backup_id(".."));
+        assert!(!valid_backup_id("a/../b"));
+        assert!(!valid_backup_id("x?y=1"));
+        assert!(!valid_backup_id(""));
+        assert_eq!(client_event_message("provision", "ok".into()), "ok");
+        assert!(!client_event_message("provision.failed", "apipass=secret".into()).contains("secret"));
     }
 }

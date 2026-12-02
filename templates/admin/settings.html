@@ -48,8 +48,10 @@
     <div class="card-header"><h3>Stripe</h3><label class="check"><input type="checkbox" name="stripe_enabled" value="1" {% if pay.stripe.enabled %}checked{% endif %}> Activé</label></div>
     <div class="form-grid">
       <div class="field"><label for="stripe_publishable_key">Clé publiable (pk_…)</label><input id="stripe_publishable_key" name="stripe_publishable_key" value="{{ pay.stripe.publishable_key }}" class="mono"></div>
-      <div class="field"><label for="stripe_secret_key">Clé secrète (sk_… ou rk_…)</label><input id="stripe_secret_key" type="password" name="stripe_secret_key" autocomplete="new-password" placeholder="{% if pay.stripe.has_secret_key %}•••••••• enregistrée — vide = inchangée{% endif %}"></div>
-      <div class="field"><label for="stripe_webhook_secret">Secret de signature du webhook (whsec_…)</label><input id="stripe_webhook_secret" type="password" name="stripe_webhook_secret" autocomplete="new-password" placeholder="{% if pay.stripe.has_webhook_secret %}•••••••• enregistré — vide = inchangé{% endif %}"></div>
+      <div class="field"><label for="stripe_secret_key">Clé secrète (sk_… ou rk_…)</label><input id="stripe_secret_key" type="password" name="stripe_secret_key" autocomplete="new-password" placeholder="{% if pay.stripe.has_secret_key %}•••••••• enregistrée — vide = inchangée{% endif %}">
+        {% if pay.stripe.has_secret_key %}<label class="check small mt-1"><input type="checkbox" name="clear_stripe_secret_key" value="1"> Effacer la clé secrète</label>{% endif %}</div>
+      <div class="field"><label for="stripe_webhook_secret">Secret de signature du webhook (whsec_…)</label><input id="stripe_webhook_secret" type="password" name="stripe_webhook_secret" autocomplete="new-password" placeholder="{% if pay.stripe.has_webhook_secret %}•••••••• enregistré — vide = inchangé{% endif %}">
+        {% if pay.stripe.has_webhook_secret %}<label class="check small mt-1"><input type="checkbox" name="clear_stripe_webhook_secret" value="1"> Effacer le secret du webhook</label>{% endif %}</div>
       <div class="field"><label>URL du webhook</label><input readonly class="mono" value="{{ sys.stripe_webhook }}" data-copy="{{ sys.stripe_webhook }}"><div class="help">Événements : <code>checkout.session.completed</code>, <code>checkout.session.async_payment_succeeded</code>.</div></div>
     </div>
   </div>
@@ -57,7 +59,8 @@
     <div class="card-header"><h3>PayPal</h3><label class="check"><input type="checkbox" name="paypal_enabled" value="1" {% if pay.paypal.enabled %}checked{% endif %}> Activé</label></div>
     <div class="form-grid">
       <div class="field"><label for="paypal_client_id">Client ID</label><input id="paypal_client_id" name="paypal_client_id" value="{{ pay.paypal.client_id }}" class="mono"></div>
-      <div class="field"><label for="paypal_client_secret">Secret</label><input id="paypal_client_secret" type="password" name="paypal_client_secret" autocomplete="new-password" placeholder="{% if pay.paypal.has_client_secret %}•••••••• enregistré — vide = inchangé{% endif %}"></div>
+      <div class="field"><label for="paypal_client_secret">Secret</label><input id="paypal_client_secret" type="password" name="paypal_client_secret" autocomplete="new-password" placeholder="{% if pay.paypal.has_client_secret %}•••••••• enregistré — vide = inchangé{% endif %}">
+        {% if pay.paypal.has_client_secret %}<label class="check small mt-1"><input type="checkbox" name="clear_paypal_client_secret" value="1"> Effacer le secret</label>{% endif %}</div>
       <div class="field"><label for="paypal_webhook_id">ID du webhook (optionnel)</label><input id="paypal_webhook_id" name="paypal_webhook_id" value="{{ pay.paypal.webhook_id }}" class="mono"><div class="help">URL à déclarer : <span class="mono copy" data-copy="{{ sys.paypal_webhook }}">{{ sys.paypal_webhook }}</span></div></div>
       <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" name="paypal_sandbox" value="1" {% if pay.paypal.sandbox %}checked{% endif %}> Mode bac à sable (sandbox)</label></div>
     </div>

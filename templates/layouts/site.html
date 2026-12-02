@@ -1,6 +1,10 @@
 {% extends "layouts/base.html" %}
 {% block body_class %}site{% endblock body_class %}
 {% block body %}
+{% if impersonating %}<div class="alert alert-warning impersonation-bar" role="status" style="margin:0;border-radius:0;display:flex;gap:.75rem;align-items:center;justify-content:center;flex-wrap:wrap">
+  <span>Vous êtes connecté en tant que <strong>{{ user.email }}</strong>.</span>
+  <form method="post" action="/admin/return"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-sm btn-warning">Revenir à l'administration</button></form>
+</div>{% endif %}
 <header class="navbar">
   <div class="container navbar-inner">
     <a class="brand" href="/">

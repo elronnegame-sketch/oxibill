@@ -29,6 +29,19 @@ pub fn router() -> Router<AppState> {
         .route("/forgot", get(forgot_page).post(forgot_submit))
         .route("/reset/{token}", get(reset_page).post(reset_submit))
         .route("/verify/{token}", get(verify_email))
+        .route("/admin/return", post(admin_return))
+}
+
+/// Fin de « se connecter en tant que » : retour à la session de l'administrateur d'origine.
+async fn admin_return(State(state): State<AppState>, ctx: Ctx) -> AppResult<Response> {
+    match auth::end_impersonation(&state, &ctx).await? {
+        Some(resp) => {
+            let sid = session_id_of(&resp);
+            flash_sid(&state, sid, "success", "Vous êtes de retour sur votre compte administrateur.").await;
+            Ok(resp)
+        }
+        None => Ok(Redirect::to("/client").into_response()),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -54,18 +67,31 @@ pub fn valid_country(c: &str) -> bool {
     COUNTRIES.iter().any(|(code, _)| *code == c)
 }
 
-/// `next` sûr : chemin relatif uniquement (pas de schéma, pas de `//`, pas de `\`).
+/// `next` sûr : chemin relatif uniquement (pas de schéma, pas de `//`, pas de `\\`).
+/// Les caractères non ASCII sont encodés (%XX) pour produire un en-tête `Location` valide.
 pub fn safe_next(next: Option<&str>) -> Option<String> {
     let n = next?.trim();
     if n.starts_with('/')
         && !n.starts_with("//")
         && !n.contains('\\')
-        && !n.chars().any(|c| c.is_control())
+        && !n.chars().any(|c| c.is_control() || c == ' ')
         && n.len() <= 512
         && !n.starts_with("/logout")
         && !n.starts_with("/login")
+        && !n.starts_with("/2fa")
     {
-        Some(n.to_string())
+        let mut out = String::with_capacity(n.len());
+        for c in n.chars() {
+            if c.is_ascii() {
+                out.push(c);
+            } else {
+                let mut buf = [0u8; 4];
+                for b in c.encode_utf8(&mut buf).bytes() {
+                    out.push_str(&format!("%{b:02X}"));
+                }
+            }
+        }
+        Some(out)
     } else {
         None
     }
@@ -120,13 +146,43 @@ pub fn new_totp_secret() -> String {
     }
 }
 
-/// Vérifie un code TOTP (espaces tolérés).
+/// Vérifie un code TOTP (espaces tolérés), sans protection anti-rejeu (voir `verify_totp_once`).
+#[allow(dead_code)]
 pub fn verify_totp(secret_b32: &str, code: &str) -> bool {
+    totp_step(secret_b32, code, now_secs()).is_some()
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Pas de temps (fenêtre de 30 s, tolérance ±1) correspondant au code, s'il est valide.
+fn totp_step(secret_b32: &str, code: &str, now: u64) -> Option<u64> {
     let code: String = code.chars().filter(|c| !c.is_whitespace()).collect();
     if code.len() != 6 || !code.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let t = build_totp(secret_b32, "x", "x")?;
+    let cur = now / 30;
+    [cur.saturating_sub(1), cur, cur + 1].into_iter().find(|step| t.generate(step * 30) == code)
+}
+
+static TOTP_USED: Lazy<Mutex<HashMap<i64, u64>>> = Lazy::new(|| Mutex::new(HashMap::new()));
+
+/// Comme `verify_totp`, mais refuse la réutilisation d'un code (ou d'un code plus ancien)
+/// déjà accepté pour cet utilisateur (anti-rejeu).
+pub fn verify_totp_once(user_id: i64, secret_b32: &str, code: &str) -> bool {
+    let Some(step) = totp_step(secret_b32, code, now_secs()) else { return false };
+    let mut m = TOTP_USED.lock().unwrap_or_else(|e| e.into_inner());
+    if m.get(&user_id).map(|last| step <= *last).unwrap_or(false) {
         return false;
     }
-    build_totp(secret_b32, "x", "x").map(|t| t.check_current(&code).unwrap_or(false)).unwrap_or(false)
+    if m.len() > 10_000 {
+        let min = now_secs() / 30 - 2;
+        m.retain(|_, s| *s >= min);
+    }
+    m.insert(user_id, step);
+    true
 }
 
 /// Limiteur simple en mémoire : N échecs par fenêtre glissante, par clé.
@@ -302,7 +358,9 @@ async fn login_submit(State(state): State<AppState>, ctx: Ctx, Form(f): Form<Log
     let email = f.email.trim().to_lowercase();
     let next = safe_next(f.next.as_deref());
     let key = format!("login|{}|{}", ctx.ip, email);
-    if let Some(msg) = rate_limited(&key, 10) {
+    // Limite globale par compte (toutes IP confondues) contre le brute-force distribué.
+    let key_email = format!("login-email|{email}");
+    if let Some(msg) = rate_limited(&key, 10).or_else(|| rate_limited(&key_email, 30)) {
         return render_login(&state, &ctx, &email, next, Some(msg)).await;
     }
     if email.is_empty() || f.password.is_empty() {
@@ -319,6 +377,7 @@ async fn login_submit(State(state): State<AppState>, ctx: Ctx, Form(f): Form<Log
     };
     let Some(user) = user.filter(|_| ok) else {
         rate_hit(&key);
+        rate_hit(&key_email);
         auth::log_activity(&state, None, "auth.login_failed", json!({"email": email}), &ctx.ip).await;
         return render_login(&state, &ctx, &email, next, Some("E-mail ou mot de passe incorrect.".into())).await;
     };
@@ -406,7 +465,7 @@ async fn twofa_submit(State(state): State<AppState>, ctx: Ctx, Form(f): Form<Cod
         auth::complete_2fa(&state, &ctx).await?;
         return Ok(Redirect::to("/client").into_response());
     };
-    if !verify_totp(&secret, &f.code) {
+    if !verify_totp_once(uid, &secret, &f.code) {
         rate_hit(&key);
         auth::log_activity(&state, Some(uid), "auth.2fa_failed", json!({}), &ctx.ip).await;
         return render_err("Code invalide. Vérifiez l'heure de votre appareil et réessayez.".into()).await;
@@ -515,6 +574,8 @@ async fn register_submit(State(state): State<AppState>, ctx: Ctx, Form(mut f): F
     if errors.is_empty() {
         let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE email=$1").bind(&f.email).fetch_optional(&state.db).await?;
         if exists.is_some() {
+            // Compte aussi dans la limite : empêche l'énumération massive d'adresses.
+            rate_hit(&key);
             errors.push("Un compte existe déjà avec cette adresse e-mail.".into());
         }
     }
@@ -684,4 +745,46 @@ async fn verify_email(State(state): State<AppState>, ctx: Ctx, Path(token): Path
     auth::log_activity(&state, Some(uid), "auth.email_verified", json!({}), &ctx.ip).await;
     ctx.flash(&state, "success", "Votre adresse e-mail est vérifiée. Merci !").await;
     Ok(Redirect::to(dest).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_next_rejects_external() {
+        for bad in ["//evil.com", "/\\evil.com", "https://evil.com", "evil.com", "/\r\nX: y", "/login?next=/x", "/logout", "/2fa", "", "/ a"] {
+            assert_eq!(safe_next(Some(bad)), None, "{bad:?}");
+        }
+        assert_eq!(safe_next(None), None);
+    }
+
+    #[test]
+    fn safe_next_accepts_and_encodes() {
+        assert_eq!(safe_next(Some("/client/invoices/3?x=1")).as_deref(), Some("/client/invoices/3?x=1"));
+        assert_eq!(safe_next(Some("/é")).as_deref(), Some("/%C3%A9"));
+        // Le résultat doit toujours être un en-tête HTTP valide.
+        assert!(axum::http::HeaderValue::from_str(&safe_next(Some("/produit/café")).unwrap()).is_ok());
+    }
+
+    #[test]
+    fn totp_replay_refused() {
+        let secret = new_totp_secret();
+        let t = build_totp(&secret, "x", "x").unwrap();
+        let code = t.generate(now_secs());
+        assert!(verify_totp(&secret, &code));
+        assert!(verify_totp_once(-42, &secret, &code));
+        assert!(!verify_totp_once(-42, &secret, &code), "le même code ne doit pas être accepté deux fois");
+        assert!(!verify_totp(&secret, "12345"));
+        assert!(!verify_totp(&secret, "abcdef"));
+    }
+
+    #[test]
+    fn email_validation() {
+        assert!(valid_email("a@b.fr"));
+        assert!(!valid_email("a@b"));
+        assert!(!valid_email("a b@c.fr"));
+        assert!(!valid_email("@c.fr"));
+        assert!(!valid_email("a@.fr"));
+    }
 }

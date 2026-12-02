@@ -348,7 +348,12 @@ async fn product_templates(state: &AppState, p: &Product) -> AppResult<Vec<OsTem
 
 /// Sérialise en JSON utilisable dans une balise <script type="application/json">.
 fn script_json(v: &Value) -> String {
-    serde_json::to_string(v).unwrap_or_else(|_| "{}".into()).replace("</", "<\\/")
+    // `<`, `>` et `&` encodés en \uXXXX : ni `</script>` ni `<!--` ne peuvent sortir de la balise.
+    serde_json::to_string(v)
+        .unwrap_or_else(|_| "{}".into())
+        .replace('<', "\\u003c")
+        .replace('>', "\\u003e")
+        .replace('&', "\\u0026")
 }
 
 async fn product_page(
@@ -835,4 +840,35 @@ async fn announcement(State(state): State<AppState>, ctx: Ctx, Path(id): Path<i6
     c.insert("announcement", &announcement_value(&a));
     c.insert("others", &others.iter().map(announcement_value).collect::<Vec<_>>());
     theme::render(&state, &ctx, "site/announcement.html", c).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn script_json_cannot_break_out() {
+        let out = script_json(&json!({"name": "</script><script>alert(1)</script><!--", "a": "x&y"}));
+        assert!(!out.contains('<') && !out.contains('>') && !out.contains('&'));
+        let back: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(back["name"], "</script><script>alert(1)</script><!--");
+        assert_eq!(back["a"], "x&y");
+    }
+
+    #[test]
+    fn hostnames() {
+        assert_eq!(valid_hostname("Srv1.Example.com.").as_deref(), Some("srv1.example.com"));
+        assert!(valid_hostname("<x>").is_none());
+        assert!(valid_hostname("-a.com").is_none());
+        assert!(valid_hostname("a..com").is_none());
+        assert_eq!(valid_hostname("monserveur").as_deref(), Some("monserveur"));
+        assert!(valid_hostname(&"a".repeat(64)).is_none());
+        assert!(valid_hostname(&format!("{}.com", ["abc"; 70].join("."))).is_none());
+        assert!(valid_hostname("srv_1.example.com").is_none());
+    }
+
+    #[test]
+    fn announcement_plain_text_is_escaped() {
+        assert_eq!(announcement_html("a & b\nc"), "<p>a &amp; b<br>c</p>");
+    }
 }

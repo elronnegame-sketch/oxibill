@@ -427,7 +427,7 @@ async fn invoice_mark_paid(State(state): State<AppState>, AdminUser(admin, ctx):
         }
     }
     let raw = json!({"admin_id": admin.id, "admin": admin.email, "note": f.s("note")});
-    match billing::mark_invoice_paid_raw(&state, id, &gateway, &reference, amount, raw).await {
+    match billing::mark_invoice_paid_strict(&state, id, &gateway, &reference, amount, raw).await {
         Ok(()) => {
             ctx.log(&state, "admin.invoice.mark_paid", json!({"invoice_id": id, "amount": amount, "gateway": gateway})).await;
             let now = load_invoice(&state, id).await?;
@@ -444,12 +444,40 @@ async fn invoice_mark_paid(State(state): State<AppState>, AdminUser(admin, ctx):
 
 async fn invoice_cancel(State(state): State<AppState>, AdminUser(_a, ctx): AdminUser, Path(id): Path<i64>) -> AppResult<Response> {
     let back = format!("/admin/invoices/{id}");
-    let r = sqlx::query("UPDATE invoices SET status='cancelled' WHERE id=$1 AND status IN ('unpaid','draft')").bind(id).execute(&state.db).await?;
-    if r.rows_affected() == 0 {
+    let mut tx = state.db.begin().await?;
+    let st: Option<String> = sqlx::query_scalar("SELECT status FROM invoices WHERE id=$1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?;
+    let paid = billing::invoice_paid_amount(&mut tx, id).await?;
+    if !matches!(st.as_deref(), Some("unpaid" | "draft")) {
         ctx.flash(&state, "error", "Seules les factures impayées ou en brouillon peuvent être annulées.").await;
+    } else if paid > Decimal::ZERO {
+        // Sinon l'acompte reçu disparaîtrait : il faut d'abord le rembourser (éventuellement en crédit).
+        ctx.flash(&state, "error", "Cette facture a reçu un paiement partiel : remboursez-le (vers la passerelle ou en crédit) avant de l'annuler.").await;
     } else {
-        ctx.log(&state, "admin.invoice.cancel", json!({"invoice_id": id})).await;
-        ctx.flash(&state, "success", "Facture annulée.").await;
+        sqlx::query("UPDATE invoices SET status='cancelled' WHERE id=$1").bind(id).execute(&mut *tx).await?;
+        // Le cron ne refacture jamais une période déjà facturée (même annulée) : annuler la facture
+        // de la période en cours vaut renonciation, l'échéance passe donc à la fin de cette période.
+        let waived = sqlx::query(
+            "UPDATE services s SET next_due = ii.period_end, updated_at = now() FROM invoice_items ii \
+             WHERE ii.invoice_id=$1 AND ii.kind IN ('renewal','service') AND ii.service_id = s.id \
+               AND ii.period_start IS NOT NULL AND ii.period_end IS NOT NULL AND s.next_due = ii.period_start \
+               AND s.status IN ('active','suspended')",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        ctx.log(&state, "admin.invoice.cancel", json!({"invoice_id": id, "waived_services": waived})).await;
+        ctx.flash(
+            &state,
+            "success",
+            if waived > 0 {
+                "Facture annulée. La période n'est pas refacturée : l'échéance du service passe à la fin de la période offerte."
+            } else {
+                "Facture annulée."
+            },
+        )
+        .await;
     }
     Ok(to(&back))
 }
@@ -470,6 +498,31 @@ async fn invoice_refund(State(state): State<AppState>, AdminUser(admin, ctx): Ad
         if amount <= Decimal::ZERO || amount > paid {
             anyhow::bail!("Montant de remboursement invalide (maximum {}).", calc::fmt_money(paid, "€"));
         }
+        // Facture d'ajout de fonds : le crédit accordé doit être repris (sinon le client garde le
+        // crédit ET récupère l'argent). Un remboursement « en crédit » n'a ici aucun sens.
+        let credited: Option<Decimal> = if inv.status == "paid" {
+            sqlx::query_scalar("SELECT SUM(amount) FROM invoice_items WHERE invoice_id=$1 AND kind='credit' AND amount > 0")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?
+        } else {
+            None
+        };
+        if let Some(credited) = credited.filter(|c| *c > Decimal::ZERO) {
+            if to_credit {
+                anyhow::bail!("Une facture d'ajout de crédit ne peut pas être remboursée en crédit.");
+            }
+            billing::adjust_credit(
+                &mut tx,
+                inv.user_id,
+                -amount.min(credited),
+                &format!("Reprise du crédit (remboursement de la facture {})", inv.number),
+                Some(id),
+                Some(admin.id),
+            )
+            .await
+            .map_err(|_| anyhow::anyhow!("Le solde de crédit du client est insuffisant pour reprendre ce montant."))?;
+        }
         let gateway = if to_credit { "credit" } else { "manual" };
         sqlx::query(
             "INSERT INTO transactions (user_id, invoice_id, gateway, external_id, amount, currency, status, raw) VALUES ($1,$2,$3,'',$4,$5,'refunded',$6)",
@@ -486,7 +539,9 @@ async fn invoice_refund(State(state): State<AppState>, AdminUser(admin, ctx): Ad
             let label = if reason.is_empty() { format!("Remboursement de la facture {}", inv.number) } else { format!("Remboursement de la facture {} : {reason}", inv.number) };
             billing::adjust_credit(&mut tx, inv.user_id, amount, &label, Some(id), Some(admin.id)).await?;
         }
-        let full = amount >= paid;
+        // Une facture encore impayée dont on rembourse l'acompte reste « impayée » (elle peut
+        // ensuite être annulée ou réglée) ; seule une facture payée passe à « remboursée ».
+        let full = amount >= paid && inv.status == "paid";
         if full {
             sqlx::query("UPDATE invoices SET status='refunded', notes = trim(notes || E'\\n' || $2) WHERE id=$1")
                 .bind(id)

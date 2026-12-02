@@ -675,11 +675,11 @@ async fn prod_update(
 }
 
 /// Alias `/products/{id}/edit` -> `/products/{id}` (liens d'autres sections).
-async fn prod_edit_alias(Path(id): Path<i64>) -> Response {
+async fn prod_edit_alias(_admin: AdminUser, Path(id): Path<i64>) -> Response {
     Redirect::permanent(&format!("/admin/products/{id}")).into_response()
 }
 
-async fn cat_edit_alias(Path(id): Path<i64>) -> Response {
+async fn cat_edit_alias(_admin: AdminUser, Path(id): Path<i64>) -> Response {
     Redirect::permanent(&format!("/admin/categories/{id}")).into_response()
 }
 

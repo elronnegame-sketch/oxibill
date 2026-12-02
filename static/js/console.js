@@ -236,7 +236,7 @@
   // Console externe (lien / iframe optionnelle)
   // =====================================================================
   function startExternal(info) {
-    if (!info.url) { failed('Aucune URL de console fournie.'); return; }
+    if (!info.url || !/^https?:\/\//i.test(info.url)) { failed('Aucune URL de console valide fournie.'); return; }
     const frame = $('#ext-frame'), link = $('#btn-ext'), frameBtn = $('#btn-frame');
     link.href = info.url;
     setConn('Console externe', 'on');

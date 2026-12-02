@@ -266,8 +266,7 @@ fn check_image(ext: &str, data: &[u8]) -> Result<(), &'static str> {
             if !s.contains("<svg") {
                 return Err("Le fichier SVG est invalide.");
             }
-            let re = regex::Regex::new(r#"(<script|javascript:|<foreignobject|<iframe|<embed|<object|\son[a-z]+\s*=)"#).expect("regex");
-            if re.is_match(&s) {
+            if svg_is_active(&s) {
                 return Err("Le SVG contient du code actif (script, gestionnaires d'événements) et a été refusé.");
             }
             true
@@ -275,6 +274,22 @@ fn check_image(ext: &str, data: &[u8]) -> Result<(), &'static str> {
         _ => false,
     };
     if ok { Ok(()) } else { Err("Le contenu du fichier ne correspond pas à son extension.") }
+}
+
+/// Détecte du contenu actif dans un SVG (déjà mis en minuscules). Volontairement strict :
+/// un logo n'a besoin ni de script, ni de liens, ni d'animations, ni d'entités numériques
+/// (utilisées pour masquer `javascript:`), ni de DTD.
+fn svg_is_active(s: &str) -> bool {
+    static RE: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+        regex::Regex::new(concat!(
+            r#"(<script|<foreignobject|<iframe|<embed|<object|<handler|<listener|<!entity|<!doctype|<\?xml-stylesheet"#,
+            r#"|<a[\s/>]|<set[\s/>]|<animate|<use[^>]*href\s*=\s*["']?\s*[^"'\s#]"#,
+            r#"|javascript:|vbscript:|data:text|data:application|&#|@import"#,
+            r#"|[^a-z0-9_:-]on[a-z]+\s*=)"#
+        ))
+        .expect("regex")
+    });
+    RE.is_match(s)
 }
 
 async fn theme_upload(State(state): State<AppState>, AdminUser(admin, ctx): AdminUser, mut mp: Multipart) -> AppResult<Response> {
@@ -799,4 +814,62 @@ async fn page_delete(State(state): State<AppState>, AdminUser(admin, ctx): Admin
     ctx.log(&state, "admin.page.delete", json!({ "by": admin.id, "page_id": id })).await;
     ctx.flash(&state, "success", "Page supprimée.").await;
     redirect("/admin/pages")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn svg_active_content_refused() {
+        let bad = [
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg"/onload="alert(1)"></svg>"#,
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"\tonload\t=\"alert(1)\"></svg>",
+            r#"<svg><a xlink:href="&#106;avascript:alert(1)"><rect/></a></svg>"#,
+            r#"<svg><set attributename="onmouseover" to="alert(1)"/></svg>"#,
+            r#"<svg><animate attributename="href" values="javascript:alert(1)"/></svg>"#,
+            r#"<svg><use href="https://evil/x.svg#a"/></svg>"#,
+            r#"<!doctype svg [<!entity x "y">]><svg></svg>"#,
+            r#"<svg><foreignobject><body/></foreignobject></svg>"#,
+        ];
+        for b in bad {
+            assert!(check_image("svg", b.as_bytes()).is_err(), "devrait être refusé : {b}");
+        }
+    }
+
+    #[test]
+    fn svg_plain_logo_accepted() {
+        let ok = r##"<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10" font-family="Inter">
+  <defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient></defs>
+  <rect width="10" height="10" fill="url(#g)"/><use href="#g"/><text x="1" y="8">Oxi &amp; co</text>
+</svg>"##;
+        assert!(check_image("svg", ok.as_bytes()).is_ok());
+    }
+
+    #[test]
+    fn image_magic_bytes() {
+        assert!(check_image("png", b"\x89PNG\r\n\x1a\nrest").is_ok());
+        assert!(check_image("png", b"<html>").is_err());
+        assert!(check_image("jpg", b"GIF89a").is_err());
+        assert!(check_image("exe", b"MZ").is_err());
+    }
+
+    #[test]
+    fn template_paths() {
+        assert_eq!(safe_template_path("auth/login.html").as_deref(), Some("auth/login.html"));
+        for bad in ["../x.html", "auth/../x.html", "/etc/x.html", "auth\\x.html", ".hidden/x.html", "x.txt", "a//b.html"] {
+            assert!(safe_template_path(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn colors() {
+        assert!(valid_color("#6366f1"));
+        assert!(valid_color("rgb(1, 2, 3)"));
+        assert!(!valid_color("red;}body{x:y}"));
+        assert!(!valid_color("url(javascript:x)"));
+    }
 }

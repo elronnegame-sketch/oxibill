@@ -158,7 +158,7 @@ impl Pterodactyl {
         if status.is_success() {
             let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             if v["attributes"].is_object() {
-                return Ok(Some(v["attributes"].clone()));
+                return Ok(Some(refuse_admin(v["attributes"].clone())?));
             }
         } else if status.as_u16() != 404 {
             bail!("Pterodactyl : échec de la recherche utilisateur (HTTP {}) : {}", status.as_u16(), error_detail(&text));
@@ -167,14 +167,15 @@ impl Pterodactyl {
         let v = self
             .app(Method::GET, &format!("/users?filter[email]={email}"), None, "recherche utilisateur par e-mail")
             .await?;
-        Ok(v["data"]
+        // `filter[email]` est un filtre partiel (LIKE) : seule une correspondance EXACTE est acceptée,
+        // sinon le serveur serait rattaché au compte d'un autre client (ex. jimbob@x pour bob@x).
+        let found = v["data"]
             .as_array()
             .and_then(|a| {
-                a.iter()
-                    .find(|u| u["attributes"]["email"].as_str().map(|e| e.eq_ignore_ascii_case(&user.email)).unwrap_or(false))
-                    .or_else(|| a.first())
+                a.iter().find(|u| u["attributes"]["email"].as_str().map(|e| e.eq_ignore_ascii_case(&user.email)).unwrap_or(false))
             })
-            .map(|u| u["attributes"].clone()))
+            .map(|u| u["attributes"].clone());
+        found.map(refuse_admin).transpose()
     }
 
     async fn username_taken(&self, username: &str) -> anyhow::Result<bool> {
@@ -289,6 +290,19 @@ pub fn username_from_email(email: &str, user_id: i64) -> String {
         s = format!("client{user_id}");
     }
     s
+}
+
+/// Refuse de rattacher un service à un compte administrateur du panel.
+fn refuse_admin(attrs: Value) -> anyhow::Result<Value> {
+    if attrs["root_admin"].as_bool().unwrap_or(false) {
+        bail!("Le compte Pterodactyl correspondant à cet e-mail est administrateur : il ne peut pas recevoir de service client");
+    }
+    Ok(attrs)
+}
+
+/// Le compte panel `u` a-t-il été créé par Oxibill pour le client `user_id` (et n'est pas admin) ?
+pub fn can_reset_panel_user(u: &Value, user_id: i64) -> bool {
+    u["external_id"].as_str() == Some(format!("oxibill-{user_id}").as_str()) && !u["root_admin"].as_bool().unwrap_or(false)
 }
 
 fn user_payload(user: &User, username: &str, password: Option<&str>) -> Value {
@@ -880,6 +894,11 @@ impl Provisioner for Pterodactyl {
         } else {
             self.app(Method::GET, &format!("/users/{uid}"), None, "lecture de l'utilisateur").await?["attributes"].clone()
         };
+        // On ne change que le mot de passe d'un compte créé par Oxibill pour CE client : jamais celui
+        // d'un compte préexistant (administrateur du panel, autre client) rattaché au serveur.
+        if !can_reset_panel_user(&u, svc.user_id) {
+            bail!("Réinitialisation non supportée pour ce compte panel (compte non géré par Oxibill) : utilisez « Mot de passe oublié » sur le panel");
+        }
         let mut body = json!({
             "email": u["email"],
             "username": u["username"],
@@ -1121,6 +1140,16 @@ mod tests {
         assert_eq!(error_detail(b), "The email has already been taken.");
         assert_eq!(error_detail(""), "réponse vide");
         assert_eq!(error_detail("oops"), "oops");
+    }
+
+    #[test]
+    fn reset_reserve_aux_comptes_oxibill() {
+        assert!(can_reset_panel_user(&json!({"external_id": "oxibill-42", "root_admin": false}), 42));
+        assert!(!can_reset_panel_user(&json!({"external_id": "oxibill-42", "root_admin": true}), 42));
+        assert!(!can_reset_panel_user(&json!({"external_id": "oxibill-43"}), 42));
+        assert!(!can_reset_panel_user(&json!({"external_id": null}), 42));
+        assert!(refuse_admin(json!({"root_admin": true})).is_err());
+        assert!(refuse_admin(json!({"root_admin": false})).is_ok());
     }
 
     #[test]

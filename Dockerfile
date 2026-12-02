@@ -7,7 +7,8 @@
 FROM rust:1-bookworm AS builder
 WORKDIR /build
 
-# Cache des dépendances : on compile d'abord un binaire factice avec Cargo.toml / Cargo.lock.
+# Cache des dépendances : on compile d'abord un binaire factice avec Cargo.toml / Cargo.lock
+# (couche réutilisée tant que ces deux fichiers ne changent pas ; --locked refuse un Cargo.lock périmé).
 COPY Cargo.toml Cargo.lock ./
 RUN mkdir src && echo 'fn main() {}' > src/main.rs \
     && cargo build --release --locked \
@@ -22,12 +23,12 @@ RUN touch src/main.rs \
     && cargo build --release --locked \
     && strip target/release/oxibill \
     && test "$(stat -c %s target/release/oxibill)" -gt 2000000 \
-    && echo "Binaire Oxibill : $(du -h target/release/oxibill | cut -f1)"
+    && echo "Binaire Oxibill : $(stat -c %s target/release/oxibill) octets"
 
 # ---------- Étape 2 : exécution ----------
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl tzdata \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl tzdata \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 oxibill \
     && useradd --system --uid 10001 --gid oxibill --home-dir /app --shell /usr/sbin/nologin oxibill
@@ -38,7 +39,10 @@ COPY templates ./templates
 COPY static ./static
 COPY themes ./themes
 COPY migrations ./migrations
-RUN mkdir -p /app/uploads /app/themes/_overrides && chown -R oxibill:oxibill /app
+# Le code et les templates restent à root (lecture seule pour l'application) ; seuls les dossiers
+# écrits par Oxibill lui appartiennent. Un volume nommé neuf hérite de ces droits à sa création.
+RUN mkdir -p /app/uploads /app/themes/_overrides \
+    && chown oxibill:oxibill /app/uploads /app/themes/_overrides
 
 ENV BIND=0.0.0.0:8080 \
     TEMPLATES_DIR=/app/templates \
@@ -47,11 +51,13 @@ ENV BIND=0.0.0.0:8080 \
     UPLOADS_DIR=/app/uploads \
     RUST_LOG=oxibill=info,tower_http=warn,sqlx=warn
 
-USER oxibill
+USER 10001:10001
 EXPOSE 8080
 VOLUME ["/app/uploads", "/app/themes/_overrides"]
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-    CMD curl -fsS -o /dev/null http://127.0.0.1:8080/health || exit 1
+# --start-interval (Docker 25+, ignoré avant) : vérifie toutes les 2 s pendant le démarrage,
+# l'installateur voit donc l'état « healthy » en quelques secondes au lieu de 30.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s --retries=3 \
+    CMD ["curl", "-fsS", "-o", "/dev/null", "--max-time", "4", "http://127.0.0.1:8080/health"]
 
 ENTRYPOINT ["/usr/local/bin/oxibill"]

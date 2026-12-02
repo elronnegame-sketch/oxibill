@@ -2,7 +2,9 @@
 //!
 //! Toutes les 5 minutes (première passe 30 s après le démarrage), sous verrou consultatif
 //! PostgreSQL (une seule instance exécute la passe) :
-//! 1. factures de renouvellement `invoice_days_before` jours avant `next_due` (une par période) ;
+//! 1. factures de renouvellement `invoice_days_before` jours avant `next_due` (une par période :
+//!    une période (service, period_start) déjà facturée ne l'est jamais une seconde fois, même si la
+//!    facture a été annulée — une annulation par l'équipe vaut renonciation à cette période) ;
 //! 2. relances : J-3, jour J, retard ;
 //! 3. suspension après `suspend_after_days` jours de retard ;
 //! 4. résiliation après `terminate_after_days` jours de retard (et annulation des commandes jamais payées) ;
@@ -83,14 +85,14 @@ pub async fn run_once(state: &AppState) -> anyhow::Result<()> {
 }
 
 /// 1. Factures de renouvellement.
-async fn renewals(state: &AppState, today: NaiveDate, days_before: i64) -> anyhow::Result<()> {
+pub(super) async fn renewals(state: &AppState, today: NaiveDate, days_before: i64) -> anyhow::Result<()> {
     let horizon = today + chrono::Duration::days(days_before);
     let services = sqlx::query_as::<_, Service>(
         "SELECT s.* FROM services s \
          WHERE s.status IN ('active','suspended') AND s.next_due IS NOT NULL AND s.next_due <= $1 \
            AND s.billing_cycle <> 'onetime' AND NOT s.cancel_requested \
            AND NOT EXISTS (SELECT 1 FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id \
-                           WHERE ii.service_id = s.id AND ii.period_start = s.next_due AND i.status <> 'cancelled') \
+                           WHERE ii.service_id = s.id AND ii.period_start = s.next_due) \
          ORDER BY s.next_due, s.id LIMIT 500",
     )
     .bind(horizon)
@@ -106,7 +108,12 @@ async fn renewals(state: &AppState, today: NaiveDate, days_before: i64) -> anyho
         if months == 0 {
             continue;
         }
-        let end = calc::add_months(start, months);
+        let anchor: Option<i16> = sqlx::query_scalar("SELECT billing_day FROM services WHERE id=$1")
+            .bind(svc.id)
+            .fetch_one(&state.db)
+            .await
+            .unwrap_or(None);
+        let end = calc::add_months_anchored(start, months, anchor.and_then(|a| u32::try_from(a).ok()));
         let mut desc = format!("Renouvellement {} ({})", svc.label, cycle_label(&svc.billing_cycle));
         if !svc.hostname.is_empty() {
             desc.push_str(&format!(" — {}", svc.hostname));
@@ -122,10 +129,20 @@ async fn renewals(state: &AppState, today: NaiveDate, days_before: i64) -> anyho
         };
         let res: anyhow::Result<i64> = async {
             let mut tx = state.db.begin().await?;
-            // Re-vérification sous verrou du service (évite un doublon en cas de passe concurrente).
+            // Re-vérification sous verrou du service (évite un doublon en cas de passe concurrente,
+            // et ne facture pas un service payé / résilié / dont la résiliation a été demandée entre-temps).
+            let cur: Option<(String, Option<NaiveDate>, bool)> =
+                sqlx::query_as("SELECT status, next_due, cancel_requested FROM services WHERE id=$1 FOR UPDATE")
+                    .bind(svc.id)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            match cur {
+                Some((st, nd, cr)) if matches!(st.as_str(), "active" | "suspended") && nd == Some(start) && !cr => {}
+                _ => return Ok(0),
+            }
             let dup: i64 = sqlx::query_scalar(
                 "SELECT COUNT(*) FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id \
-                 WHERE ii.service_id=$1 AND ii.period_start=$2 AND i.status <> 'cancelled'",
+                 WHERE ii.service_id=$1 AND ii.period_start=$2",
             )
             .bind(svc.id)
             .bind(start)
@@ -158,7 +175,7 @@ async fn renewals(state: &AppState, today: NaiveDate, days_before: i64) -> anyho
 }
 
 /// 2. Relances (une seule fois par type et par facture).
-async fn reminders(state: &AppState, today: NaiveDate, suspend_after: i64) -> anyhow::Result<()> {
+pub(super) async fn reminders(state: &AppState, today: NaiveDate, suspend_after: i64) -> anyhow::Result<()> {
     let rows: Vec<(i64, NaiveDate, NaiveDate)> = sqlx::query_as(
         "SELECT id, due_date, (created_at AT TIME ZONE 'UTC')::date FROM invoices \
          WHERE status='unpaid' AND total > 0 AND due_date <= $1 AND due_date >= $2 ORDER BY id LIMIT 1000",
@@ -232,7 +249,7 @@ async fn overdue_services(state: &AppState, today: NaiveDate, days: i64, statuse
 }
 
 /// 3. Suspension pour impayé.
-async fn suspensions(state: &AppState, today: NaiveDate, suspend_after: i64) -> anyhow::Result<()> {
+pub(super) async fn suspensions(state: &AppState, today: NaiveDate, suspend_after: i64) -> anyhow::Result<()> {
     let mut done = vec![];
     for (sid, invoice_id) in overdue_services(state, today, suspend_after, &["active"]).await? {
         if done.contains(&sid) {
@@ -248,7 +265,7 @@ async fn suspensions(state: &AppState, today: NaiveDate, suspend_after: i64) -> 
 }
 
 /// 4. Résiliation pour impayé + annulation des commandes jamais payées.
-async fn terminations(state: &AppState, today: NaiveDate, terminate_after: i64) -> anyhow::Result<()> {
+pub(super) async fn terminations(state: &AppState, today: NaiveDate, terminate_after: i64) -> anyhow::Result<()> {
     let mut done = vec![];
     for (sid, invoice_id) in overdue_services(state, today, terminate_after, &["suspended", "active"]).await? {
         if done.contains(&sid) {
@@ -277,12 +294,25 @@ async fn terminations(state: &AppState, today: NaiveDate, terminate_after: i64) 
     // Commandes jamais payées : services `pending` dont la facture initiale est en retard.
     let pending = overdue_services(state, today, terminate_after, &["pending"]).await?;
     for (sid, invoice_id) in pending {
-        let res: anyhow::Result<()> = async {
+        let res: anyhow::Result<bool> = async {
             let mut tx = state.db.begin().await?;
-            sqlx::query("UPDATE services SET status='cancelled', cancel_reason='Commande non payée', updated_at=now() WHERE id=$1 AND status='pending'")
+            // Verrou de la facture : un paiement concurrent attend, puis voit la facture annulée (crédit).
+            let st: Option<String> = sqlx::query_scalar("SELECT status FROM invoices WHERE id=$1 FOR UPDATE")
+                .bind(invoice_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+            let paid = super::invoice_paid_amount(&mut tx, invoice_id).await?;
+            if st.as_deref() != Some("unpaid") || paid > Decimal::ZERO {
+                // Payée entre-temps ou acompte reçu : on laisse l'équipe décider.
+                return Ok(false);
+            }
+            let r = sqlx::query("UPDATE services SET status='cancelled', cancel_reason='Commande non payée', updated_at=now() WHERE id=$1 AND status='pending'")
                 .bind(sid)
                 .execute(&mut *tx)
                 .await?;
+            if r.rows_affected() == 0 {
+                return Ok(false);
+            }
             sqlx::query("UPDATE invoices SET status='cancelled', notes = trim(notes || E'\\nAnnulée automatiquement : commande non payée') WHERE id=$1 AND status='unpaid'")
                 .bind(invoice_id)
                 .execute(&mut *tx)
@@ -297,11 +327,12 @@ async fn terminations(state: &AppState, today: NaiveDate, terminate_after: i64) 
                 .execute(&mut *tx)
                 .await?;
             tx.commit().await?;
-            Ok(())
+            Ok(true)
         }
         .await;
         match res {
-            Ok(()) => {
+            Ok(false) => {}
+            Ok(true) => {
                 crate::provisioning::event(state, sid, None, "cancel", "Commande annulée : facture non payée").await;
                 tracing::info!("commande du service {sid} annulée (facture {invoice_id} non payée)");
             }
@@ -311,22 +342,50 @@ async fn terminations(state: &AppState, today: NaiveDate, terminate_after: i64) 
     Ok(())
 }
 
+/// Annule les factures impayées propres à ce service (une facture qui concerne aussi un autre
+/// service n'est pas touchée). Un éventuel acompte déjà reçu est reversé au crédit du client.
 async fn cancel_unpaid_invoices_of(state: &AppState, service_id: i64, note: &str) {
-    let r = sqlx::query(
-        "UPDATE invoices SET status='cancelled', notes = trim(notes || E'\\n' || $2) \
-         WHERE status='unpaid' AND id IN (SELECT invoice_id FROM invoice_items WHERE service_id=$1)",
-    )
-    .bind(service_id)
-    .bind(note)
-    .execute(&state.db)
+    let r: anyhow::Result<()> = async {
+        let ids: Vec<i64> = sqlx::query_scalar(
+            "SELECT i.id FROM invoices i WHERE i.status='unpaid' \
+               AND EXISTS (SELECT 1 FROM invoice_items ii WHERE ii.invoice_id=i.id AND ii.service_id=$1) \
+               AND NOT EXISTS (SELECT 1 FROM invoice_items ii WHERE ii.invoice_id=i.id AND ii.service_id IS NOT NULL AND ii.service_id <> $1) \
+             ORDER BY i.id",
+        )
+        .bind(service_id)
+        .fetch_all(&state.db)
+        .await?;
+        for id in ids {
+            let mut tx = state.db.begin().await?;
+            let row: Option<(i64, String, String)> = sqlx::query_as("SELECT user_id, number, status FROM invoices WHERE id=$1 FOR UPDATE")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+            let Some((user_id, number, status)) = row else { continue };
+            if status != "unpaid" {
+                continue;
+            }
+            sqlx::query("UPDATE invoices SET status='cancelled', notes = trim(notes || E'\\n' || $2) WHERE id=$1")
+                .bind(id)
+                .bind(note)
+                .execute(&mut *tx)
+                .await?;
+            let paid = super::invoice_paid_amount(&mut tx, id).await?;
+            if paid > Decimal::ZERO {
+                super::adjust_credit(&mut tx, user_id, paid, &format!("Acompte de la facture annulée {number}"), Some(id), None).await?;
+            }
+            tx.commit().await?;
+        }
+        Ok(())
+    }
     .await;
     if let Err(e) = r {
-        tracing::error!("annulation des factures du service {service_id} : {e}");
+        tracing::error!("annulation des factures du service {service_id} : {e:#}");
     }
 }
 
 /// 5. Résiliations demandées par le client, à l'échéance.
-async fn cancellations(state: &AppState, today: NaiveDate) -> anyhow::Result<()> {
+pub(super) async fn cancellations(state: &AppState, today: NaiveDate) -> anyhow::Result<()> {
     let ids: Vec<i64> = sqlx::query_scalar(
         "SELECT id FROM services WHERE cancel_requested AND status IN ('active','suspended','failed') \
          AND (next_due IS NULL OR next_due <= $1) ORDER BY id LIMIT 200",

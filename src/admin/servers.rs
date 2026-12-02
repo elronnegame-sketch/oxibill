@@ -172,6 +172,24 @@ pub fn read_dynamic_fields(f: &Fm, prefix: &str, fields: &[Field], old: &Value) 
     Ok(Value::Object(out))
 }
 
+/// Masque les identifiants d'un serveur dans un message d'erreur (certains modules incluent
+/// l'URL complète de la requête, clés d'API comprises, dans leurs erreurs).
+pub fn redact(msg: &str, s: &Server) -> String {
+    let mut out = msg.to_string();
+    let mut secrets: Vec<&str> = vec![s.secret.as_str(), s.secret2.as_str()];
+    if s.kind == "virtualizor" {
+        secrets.push(s.username.as_str()); // clé API Virtualizor
+    }
+    for sec in secrets {
+        if sec.chars().count() < 4 {
+            continue;
+        }
+        let enc = urlencoding::encode(sec).into_owned();
+        out = out.replace(&enc, "••••").replace(sec, "••••");
+    }
+    out
+}
+
 async fn load_server(state: &AppState, id: i64) -> AppResult<Server> {
     sqlx::query_as::<_, Server>("SELECT * FROM servers WHERE id=$1")
         .bind(id)
@@ -406,7 +424,7 @@ async fn update(
 }
 
 /// Alias `/servers/{id}/edit` -> `/servers/{id}`.
-async fn edit_alias(Path(id): Path<i64>) -> Response {
+async fn edit_alias(_admin: AdminUser, Path(id): Path<i64>) -> Response {
     Redirect::permanent(&format!("/admin/servers/{id}")).into_response()
 }
 
@@ -423,11 +441,12 @@ async fn test(State(state): State<AppState>, AdminUser(_a, ctx): AdminUser, Path
     match result {
         Ok(msg) => {
             ctx.log(&state, "admin.server.test", json!({"server_id": id, "ok": true})).await;
-            ctx.flash(&state, "success", format!("Connexion réussie : {msg}")).await
+            ctx.flash(&state, "success", format!("Connexion réussie : {}", redact(&msg, &s))).await
         }
         Err(e) => {
-            ctx.log(&state, "admin.server.test", json!({"server_id": id, "ok": false, "error": format!("{e:#}")})).await;
-            ctx.flash(&state, "error", format!("Échec de la connexion : {e:#}")).await
+            let e = redact(&format!("{e:#}"), &s);
+            ctx.log(&state, "admin.server.test", json!({"server_id": id, "ok": false, "error": e})).await;
+            ctx.flash(&state, "error", format!("Échec de la connexion : {e}")).await
         }
     }
     Ok(to_edit(id))
@@ -444,7 +463,7 @@ async fn sync_templates(State(state): State<AppState>, AdminUser(_a, ctx): Admin
     let list = match list {
         Ok(l) => l,
         Err(e) => {
-            ctx.flash(&state, "error", format!("Synchronisation impossible : {e:#}")).await;
+            ctx.flash(&state, "error", format!("Synchronisation impossible : {}", redact(&format!("{e:#}"), &s))).await;
             return Ok(to_edit(id));
         }
     };

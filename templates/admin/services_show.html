@@ -115,13 +115,13 @@
       <button class="btn btn-primary btn-block">Enregistrer</button>
     </form>
 
-    {% if s.status in ["active", "suspended"] and s.server_id %}
+    {% if s.status == "active" and s.server_id and s.external_id %}
     <form class="card" method="post" action="/admin/services/{{ s.id }}/reinstall">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <div class="card-header"><h3>Réinstaller</h3></div>
       <div class="field"><label for="template_id">Système / egg</label>
         <select id="template_id" name="template_id"><option value="">— Conserver l'actuel —</option>
-          {% for t in templates %}<option value="{{ t.id }}">{{ t.name }}{% if not t.visible %} (masqué){% endif %}</option>{% endfor %}
+          {% for t in templates %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}
         </select></div>
       <button class="btn btn-warning btn-block" data-confirm="Réinstaller ce service ? Toutes les données du disque seront effacées.">Réinstaller</button>
     </form>

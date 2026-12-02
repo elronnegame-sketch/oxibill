@@ -25,6 +25,7 @@ use crate::state::AppState;
 pub const COOKIE: &str = "sid";
 const USER_SESSION_DAYS: i64 = 30;
 const GUEST_SESSION_DAYS: i64 = 2;
+const PENDING_2FA_MINUTES: i64 = 15;
 
 pub fn random_token(len: usize) -> String {
     rand::thread_rng().sample_iter(&Alphanumeric).take(len).map(char::from).collect()
@@ -123,19 +124,53 @@ fn read_cookie(parts_headers: &axum::http::HeaderMap) -> Option<String> {
     })
 }
 
+/// Le pair TCP est-il un proxy de confiance (boucle locale ou réseau privé) ?
+/// `TRUST_PROXY=1` force la confiance (proxy distant, ex. Cloudflare sans proxy local),
+/// `TRUST_PROXY=0` ignore toujours les en-têtes de proxy.
+fn trusted_proxy(peer: Option<std::net::IpAddr>) -> bool {
+    match std::env::var("TRUST_PROXY").ok().as_deref().map(str::trim) {
+        Some("1" | "true" | "yes") => return true,
+        Some("0" | "false" | "no") => return false,
+        _ => {}
+    }
+    match peer {
+        Some(std::net::IpAddr::V4(v4)) => v4.is_loopback() || v4.is_private(),
+        Some(std::net::IpAddr::V6(v6)) => {
+            v6.is_loopback()
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || v6.to_ipv4_mapped().map(|v4| v4.is_loopback() || v4.is_private()).unwrap_or(false)
+        }
+        None => false,
+    }
+}
+
+/// Adresse IP du client. Les en-têtes `X-Real-IP` / `CF-Connecting-IP` / `X-Forwarded-For` ne sont
+/// pris en compte que si la connexion vient d'un proxy de confiance (sinon ils sont falsifiables
+/// et permettraient de contourner la limitation des tentatives). Pour `X-Forwarded-For`, c'est la
+/// DERNIÈRE adresse (ajoutée par notre proxy) qui est retenue, la première étant fournie par le client.
 fn client_ip(req: &Request) -> String {
-    let h = req.headers();
-    h.get("cf-connecting-ip")
-        .or_else(|| h.get("x-real-ip"))
+    let peer = req
+        .extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|c| c.0.ip());
+    header_ip(req.headers(), peer).unwrap_or_else(|| peer.map(|p| p.to_string()).unwrap_or_default())
+}
+
+fn header_ip(h: &axum::http::HeaderMap, peer: Option<std::net::IpAddr>) -> Option<String> {
+    if !trusted_proxy(peer) {
+        return None;
+    }
+    let valid = |s: &str| s.trim().parse::<std::net::IpAddr>().ok().map(|ip| ip.to_string());
+    h.get("x-real-ip")
+        .or_else(|| h.get("cf-connecting-ip"))
         .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string())
+        .and_then(valid)
         .or_else(|| {
             h.get("x-forwarded-for")
                 .and_then(|v| v.to_str().ok())
-                .and_then(|s| s.split(',').next())
-                .map(|s| s.trim().to_string())
+                .and_then(|s| s.rsplit(',').next())
+                .and_then(valid)
         })
-        .unwrap_or_default()
 }
 
 /// Middleware principal : charge/crée la session, vérifie le CSRF.
@@ -235,17 +270,28 @@ async fn session_inner(state: AppState, req: Request, next: Next) -> AppResult<R
         }
     }
 
-    req.extensions_mut().insert(Ctx {
-        session_id: sid,
-        csrf,
-        user,
-        pending_2fa_user,
-        data,
-        ip,
-        user_agent: ua,
-        path,
-    });
-    let mut resp = next.run(req).await;
+    let ctx = Ctx { session_id: sid, csrf, user, pending_2fa_user, data, ip, user_agent: ua, path };
+
+    // --- Mode maintenance (réglage general.maintenance) ---
+    let is_admin = ctx.user.as_ref().map(|u| u.is_admin()).unwrap_or(false);
+    let mut resp = if !is_admin
+        && maintenance_blocks(&ctx.path)
+        && crate::models::cfg_bool(&crate::settings::get(&state.db, "general").await, "maintenance")
+    {
+        let mut r = match crate::theme::render(&state, &ctx, "site/maintenance.html", tera::Context::new()).await {
+            Ok(r) => r,
+            Err(e) => {
+                tracing::error!("maintenance: {e:?}");
+                axum::response::Html("<h1>Maintenance en cours</h1>").into_response()
+            }
+        };
+        *r.status_mut() = axum::http::StatusCode::SERVICE_UNAVAILABLE;
+        r.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("600"));
+        r
+    } else {
+        req.extensions_mut().insert(ctx);
+        next.run(req).await
+    };
     if let Some(c) = set_cookie {
         // Ne pas écraser un cookie posé par le handler (login/logout).
         if !resp.headers().contains_key(header::SET_COOKIE) {
@@ -253,6 +299,17 @@ async fn session_inner(state: AppState, req: Request, next: Next) -> AppResult<R
         }
     }
     Ok(resp)
+}
+
+/// Chemins bloqués par le mode maintenance (pour les non-admins). Restent accessibles :
+/// connexion / 2FA / déconnexion, retour d'usurpation, administration (protégée par `AdminUser`),
+/// CSS du thème et webhooks de paiement. (`/static`, `/uploads` et `/health` sont hors middleware.)
+pub fn maintenance_blocks(path: &str) -> bool {
+    const OPEN: [&str; 8] = ["/login", "/2fa", "/logout", "/theme.css", "/admin", "/static/", "/uploads/", "/health"];
+    if path.starts_with("/webhooks/") {
+        return false;
+    }
+    !OPEN.iter().any(|p| path == *p || (path.starts_with(*p) && (p.ends_with('/') || path[p.len()..].starts_with('/'))))
 }
 
 /// Ouvre une session authentifiée (rotation de l'id de session, conserve panier etc.)
@@ -264,12 +321,34 @@ pub async fn login_response(
     pending_2fa: bool,
     redirect_to: &str,
 ) -> AppResult<Response> {
+    // Seuls le panier et la destination post-2FA survivent au changement de session : les
+    // données propres à un compte (secret 2FA en cours, clé API à afficher, usurpation…) d'une
+    // session précédente ne doivent pas passer à un autre utilisateur.
+    let mut data = json!({});
+    for k in ["cart", "after_login"] {
+        if let Some(v) = ctx.data.get(k) {
+            data[k] = v.clone();
+        }
+    }
+    let sid = open_session(state, ctx, user_id, pending_2fa, data).await?;
+    if !pending_2fa {
+        log_activity(state, Some(user_id), "auth.login", json!({}), &ctx.ip).await;
+    }
+    let mut resp = Redirect::to(redirect_to).into_response();
+    resp.headers_mut().append(header::SET_COOKIE, cookie_header(state, &sid, USER_SESSION_DAYS));
+    Ok(resp)
+}
+
+/// Supprime la session courante et en crée une nouvelle (nouvel id + nouveau jeton CSRF).
+async fn open_session(state: &AppState, ctx: &Ctx, user_id: i64, pending_2fa: bool, data: Value) -> AppResult<String> {
     let sid = random_token(48);
     let csrf = random_token(40);
-    let mut data = ctx.data.clone();
-    if let Some(o) = data.as_object_mut() {
-        o.remove("flash");
-    }
+    // Session « à moitié connectée » (2FA en attente) : courte durée de vie.
+    let expires = if pending_2fa {
+        Utc::now() + Duration::minutes(PENDING_2FA_MINUTES)
+    } else {
+        Utc::now() + Duration::days(USER_SESSION_DAYS)
+    };
     sqlx::query("DELETE FROM sessions WHERE id=$1").bind(&ctx.session_id).execute(&state.db).await?;
     sqlx::query(
         "INSERT INTO sessions (id, user_id, csrf, pending_2fa, data, ip, user_agent, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
@@ -281,20 +360,63 @@ pub async fn login_response(
     .bind(data)
     .bind(&ctx.ip)
     .bind(&ctx.user_agent)
-    .bind(Utc::now() + Duration::days(USER_SESSION_DAYS))
+    .bind(expires)
     .execute(&state.db)
     .await?;
-    if !pending_2fa {
-        log_activity(state, Some(user_id), "auth.login", json!({}), &ctx.ip).await;
-    }
-    let mut resp = Redirect::to(redirect_to).into_response();
+    Ok(sid)
+}
+
+/// Durée maximale d'une session d'usurpation (« se connecter en tant que »).
+const IMPERSONATION_HOURS: i64 = 4;
+
+/// « Se connecter en tant que » : l'admin `admin_id` ouvre une session au nom de `target_uid`
+/// (rotation de session) ; l'id de l'admin est conservé dans `sessions.data.impersonator`
+/// pour permettre le retour via POST `/admin/return`. Redirige vers `/client`.
+/// L'appelant doit avoir vérifié que `admin_id` est bien l'administrateur connecté (`AdminUser`).
+pub async fn impersonate_response(state: &AppState, ctx: &Ctx, admin_id: i64, target_uid: i64) -> AppResult<Response> {
+    let sid = open_session(state, ctx, target_uid, false, json!({ "impersonator": admin_id })).await?;
+    sqlx::query("UPDATE sessions SET expires_at = $2 WHERE id=$1")
+        .bind(&sid)
+        .bind(Utc::now() + Duration::hours(IMPERSONATION_HOURS))
+        .execute(&state.db)
+        .await?;
+    log_activity(state, Some(admin_id), "auth.impersonate", json!({ "user_id": target_uid }), &ctx.ip).await;
+    let mut resp = Redirect::to("/client").into_response();
     resp.headers_mut().append(header::SET_COOKIE, cookie_header(state, &sid, USER_SESSION_DAYS));
     Ok(resp)
 }
 
-/// Termine la session (validation 2FA réussie => pending_2fa=false).
+/// Fin d'usurpation : rouvre une session pour l'admin d'origine (s'il est toujours admin et non
+/// verrouillé) et redirige vers `/admin/users/{id}`. Sans usurpation en cours : None.
+pub async fn end_impersonation(state: &AppState, ctx: &Ctx) -> AppResult<Option<Response>> {
+    let Some(admin_id) = ctx.get_data("impersonator").and_then(|v| v.as_i64()) else { return Ok(None) };
+    let admin = sqlx::query_as::<_, User>("SELECT * FROM users WHERE id=$1 AND locked = FALSE")
+        .bind(admin_id)
+        .fetch_optional(&state.db)
+        .await?
+        .filter(|u| u.is_admin());
+    let Some(admin) = admin else {
+        return Ok(Some(logout_response(state, ctx, "/login").await?));
+    };
+    let target = ctx.user_id();
+    let sid = open_session(state, ctx, admin.id, false, json!({})).await?;
+    log_activity(state, Some(admin.id), "auth.impersonate_end", json!({ "user_id": target }), &ctx.ip).await;
+    let dest = match target {
+        Some(uid) => format!("/admin/users/{uid}"),
+        None => "/admin".into(),
+    };
+    let mut resp = Redirect::to(&dest).into_response();
+    resp.headers_mut().append(header::SET_COOKIE, cookie_header(state, &sid, USER_SESSION_DAYS));
+    Ok(Some(resp))
+}
+
+/// Termine la session (validation 2FA réussie => pending_2fa=false, durée de vie normale).
 pub async fn complete_2fa(state: &AppState, ctx: &Ctx) -> AppResult<()> {
-    sqlx::query("UPDATE sessions SET pending_2fa = FALSE WHERE id=$1").bind(&ctx.session_id).execute(&state.db).await?;
+    sqlx::query("UPDATE sessions SET pending_2fa = FALSE, expires_at = $2 WHERE id=$1")
+        .bind(&ctx.session_id)
+        .bind(Utc::now() + Duration::days(USER_SESSION_DAYS))
+        .execute(&state.db)
+        .await?;
     log_activity(state, ctx.pending_2fa_user, "auth.login", json!({"2fa": true}), &ctx.ip).await;
     Ok(())
 }
@@ -365,5 +487,52 @@ impl<S: Send + Sync> FromRequestParts<S> for AdminUser {
         } else {
             Err(AppError::Forbidden)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderMap;
+
+    fn hm(pairs: &[(&'static str, &str)]) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        for (k, v) in pairs {
+            h.insert(*k, v.parse().unwrap());
+        }
+        h
+    }
+
+    #[test]
+    fn maintenance_paths() {
+        for open in ["/login", "/2fa", "/logout", "/theme.css", "/admin", "/admin/users", "/admin/return", "/webhooks/stripe"] {
+            assert!(!maintenance_blocks(open), "{open}");
+        }
+        for blocked in ["/", "/store", "/client", "/cart", "/register", "/loginx", "/administrator", "/api/services"] {
+            assert!(maintenance_blocks(blocked), "{blocked}");
+        }
+    }
+
+    #[test]
+    fn proxy_headers_ignored_from_public_peer() {
+        if std::env::var("TRUST_PROXY").is_ok() {
+            return;
+        }
+        let h = hm(&[("x-forwarded-for", "1.2.3.4"), ("x-real-ip", "5.6.7.8")]);
+        assert_eq!(header_ip(&h, Some("203.0.113.9".parse().unwrap())), None);
+        assert_eq!(header_ip(&h, None), None);
+    }
+
+    #[test]
+    fn proxy_headers_from_local_proxy() {
+        if std::env::var("TRUST_PROXY").is_ok() {
+            return;
+        }
+        let lo = Some("127.0.0.1".parse().unwrap());
+        assert_eq!(header_ip(&hm(&[("x-real-ip", "5.6.7.8")]), lo).as_deref(), Some("5.6.7.8"));
+        // Dernière entrée de X-Forwarded-For (la première est fournie par le client).
+        assert_eq!(header_ip(&hm(&[("x-forwarded-for", "6.6.6.6, 9.9.9.9")]), lo).as_deref(), Some("9.9.9.9"));
+        // Valeur non IP ignorée.
+        assert_eq!(header_ip(&hm(&[("x-real-ip", "nope")]), lo), None);
     }
 }

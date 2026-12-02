@@ -3,7 +3,8 @@
 //! Commandes :
 //!   oxibill                       démarre le serveur (migrations auto)
 //!   oxibill migrate               applique les migrations puis quitte
-//!   oxibill create-admin EMAIL MOT_DE_PASSE   crée (ou promeut) un administrateur
+//!   oxibill create-admin EMAIL [MOT_DE_PASSE|-]   crée (ou promeut) un administrateur
+//!     (sans mot de passe ou avec « - » : lu sur l'entrée standard, ou dans OXIBILL_ADMIN_PASSWORD)
 use std::sync::Arc;
 
 use axum::routing::get;
@@ -11,6 +12,7 @@ use axum::{middleware, Router};
 use sqlx::postgres::PgPoolOptions;
 use tokio::sync::RwLock;
 use tower_http::services::ServeDir;
+use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 
 mod admin;
@@ -63,10 +65,26 @@ async fn main() -> anyhow::Result<()> {
             return Ok(());
         }
         Some("create-admin") => {
-            let (Some(email), Some(pw)) = (args.get(2), args.get(3)) else {
-                anyhow::bail!("usage: oxibill create-admin EMAIL MOT_DE_PASSE");
+            let Some(email) = args.get(2) else {
+                anyhow::bail!("usage: oxibill create-admin EMAIL [MOT_DE_PASSE|-]");
             };
-            let hash = auth::hash_password(pw)?;
+            // Mot de passe : argument, sinon OXIBILL_ADMIN_PASSWORD, sinon entrée standard
+            // (évite qu'il apparaisse dans la liste des processus).
+            let pw = match args.get(3).map(String::as_str) {
+                Some(p) if p != "-" => p.to_string(),
+                _ => match std::env::var("OXIBILL_ADMIN_PASSWORD") {
+                    Ok(p) if !p.is_empty() => p,
+                    _ => {
+                        let mut line = String::new();
+                        std::io::stdin().read_line(&mut line)?;
+                        line.trim_end_matches(['\r', '\n']).to_string()
+                    }
+                },
+            };
+            if pw.chars().count() < 10 {
+                anyhow::bail!("Mot de passe trop court (10 caractères minimum).");
+            }
+            let hash = auth::hash_password(&pw)?;
             sqlx::query(
                 "INSERT INTO users (email, password_hash, role, email_verified, first_name) VALUES ($1,$2,'admin',TRUE,'Admin') \
                  ON CONFLICT (email) DO UPDATE SET role='admin', password_hash=EXCLUDED.password_hash",
@@ -108,7 +126,20 @@ async fn main() -> anyhow::Result<()> {
         .route("/health", get(health))
         .merge(dynamic)
         .nest_service("/static", ServeDir::new(&cfg.static_dir))
-        .nest_service("/uploads", ServeDir::new(&cfg.uploads_dir))
+        // Fichiers envoyés (logo, favicon…) : jamais interprétés comme du HTML/JS actif.
+        .nest_service(
+            "/uploads",
+            tower::ServiceBuilder::new()
+                .layer(SetResponseHeaderLayer::overriding(
+                    http::header::X_CONTENT_TYPE_OPTIONS,
+                    http::HeaderValue::from_static("nosniff"),
+                ))
+                .layer(SetResponseHeaderLayer::overriding(
+                    http::header::CONTENT_SECURITY_POLICY,
+                    http::HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; sandbox"),
+                ))
+                .service(ServeDir::new(&cfg.uploads_dir)),
+        )
         .layer(TraceLayer::new_for_http())
         .with_state(state);
 

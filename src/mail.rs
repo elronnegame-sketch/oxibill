@@ -41,7 +41,16 @@ pub async fn send_template_now(state: &AppState, to: &str, key: &str, vars: Valu
         tracing::warn!("modèle d'e-mail « {key} » introuvable, e-mail non envoyé à {to}");
         return Ok(());
     };
-    let (subject, body) = render_source(state, &subject_src, &body_src, vars).await?;
+    let (subject, body) = match render_source(state, &subject_src, &body_src, vars.clone()).await {
+        Ok(r) => r,
+        Err(e) => {
+            // Modèle personnalisé cassé (variable inconnue, syntaxe…) : on se rabat sur le modèle
+            // par défaut plutôt que de ne rien envoyer.
+            let Some((ds, db)) = default_template(key) else { return Err(e) };
+            tracing::error!("modèle d'e-mail « {key} » : {e:#} — modèle par défaut utilisé");
+            render_source(state, &ds, &db, vars).await?
+        }
+    };
     let html = wrap_layout(state, &subject, &body).await?;
     let cfg = settings::get(&state.db, "mail").await;
     if !cfg_bool(&cfg, "enabled") {
@@ -49,6 +58,15 @@ pub async fn send_template_now(state: &AppState, to: &str, key: &str, vars: Valu
         return Ok(());
     }
     deliver(&cfg, to, &subject, &html).await
+}
+
+/// Modèle par défaut (sujet, corps) livré dans la migration 0002.
+pub fn default_template(key: &str) -> Option<(String, String)> {
+    static RE: once_cell::sync::Lazy<regex::Regex> =
+        once_cell::sync::Lazy::new(|| regex::Regex::new(r"(?s)\('(\w+)', \$s\$(.*?)\$s\$, \$b\$(.*?)\$b\$\)").unwrap());
+    RE.captures_iter(include_str!("../migrations/0002_email_templates.sql"))
+        .find(|c| &c[1] == key)
+        .map(|c| (c[2].to_string(), c[3].to_string()))
 }
 
 /// Rend sujet + corps d'un modèle source avec les variables (+ `site`, `app_url`).
@@ -332,6 +350,27 @@ mod tests {
             }
         }
         assert_eq!(n, TEMPLATE_KEYS.len());
+    }
+
+    #[test]
+    fn defaults_available_and_escaped() {
+        for (k, _, _) in TEMPLATE_KEYS {
+            assert!(default_template(k).is_some(), "modèle par défaut {k}");
+        }
+        // Données client injectées : échappées dans le corps HTML.
+        let (_, body) = default_template("invoice_created").unwrap();
+        let mut ctx = tera::Context::from_value(normalize_vars(json!({
+            "user": {"first_name": "<script>alert(1)</script>", "email": "a@b.c"},
+            "invoice": {"number": "X", "total_fmt": "1", "due_date_fmt": "d"},
+            "items": [{"description": "vps <img src=x onerror=alert(1)>", "amount_fmt": "1"}],
+            "url": "https://x.test/\"><b>"
+        })))
+        .unwrap();
+        ctx.insert("site", &json!({"site_name": "Oxi"}));
+        ctx.insert("app_url", "https://x.test");
+        let html = tera::Tera::one_off(&body, &ctx, true).unwrap();
+        assert!(!html.contains("<script>") && !html.contains("<img") && !html.contains("\"><b>"), "{html}");
+        assert!(html.contains("&lt;script&gt;"));
     }
 
     #[test]

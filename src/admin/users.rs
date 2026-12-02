@@ -97,7 +97,7 @@ async fn list(
         "SELECT u.id, u.email, u.first_name, u.last_name, u.company, u.role, u.locked, u.credit, u.created_at, \
                 (u.totp_secret IS NOT NULL) AS has_2fa, \
                 (SELECT COUNT(*) FROM services s WHERE s.user_id = u.id AND s.status IN ('active','suspended','provisioning','pending')) AS services, \
-                (SELECT COALESCE(SUM(i.total), 0) FROM invoices i WHERE i.user_id = u.id AND i.status = 'unpaid') AS unpaid \
+                (SELECT COALESCE(SUM(GREATEST(i.total - (SELECT COALESCE(SUM(t.amount),0) FROM transactions t WHERE t.invoice_id = i.id AND t.status IN ('completed','refunded')), 0)), 0) FROM invoices i WHERE i.user_id = u.id AND i.status = 'unpaid') AS unpaid \
          FROM users u",
     );
     filters(&mut qb);
@@ -329,7 +329,7 @@ async fn show(State(state): State<AppState>, AdminUser(admin, ctx): AdminUser, P
     .await?;
     let (paid_total, unpaid_total, sessions): (rust_decimal::Decimal, rust_decimal::Decimal, i64) = sqlx::query_as(
         "SELECT (SELECT COALESCE(SUM(total),0) FROM invoices WHERE user_id=$1 AND status='paid'), \
-                (SELECT COALESCE(SUM(total),0) FROM invoices WHERE user_id=$1 AND status='unpaid'), \
+                (SELECT COALESCE(SUM(GREATEST(i.total - (SELECT COALESCE(SUM(t.amount),0) FROM transactions t WHERE t.invoice_id = i.id AND t.status IN ('completed','refunded')), 0)),0) FROM invoices i WHERE i.user_id=$1 AND i.status='unpaid'), \
                 (SELECT COUNT(*) FROM sessions WHERE user_id=$1 AND expires_at > now())",
     )
     .bind(id)
@@ -467,7 +467,7 @@ async fn impersonate(State(state): State<AppState>, AdminUser(admin, ctx): Admin
     }
     ctx.log(&state, "admin.user.impersonate", json!({"user_id": id, "email": u.email, "admin_id": admin.id, "admin_email": admin.email}))
         .await;
-    auth::login_response(&state, &ctx, id, false, "/client").await
+    auth::impersonate_response(&state, &ctx, admin.id, id).await
 }
 
 async fn delete(

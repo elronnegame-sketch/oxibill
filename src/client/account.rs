@@ -12,7 +12,7 @@ use crate::error::AppResult;
 use crate::models::User;
 use crate::site::auth_routes::{
     build_totp, countries_json, new_totp_secret, rate_hit, rate_limited, send_verification, valid_country, valid_email,
-    verify_totp,
+    verify_totp_once,
 };
 use crate::state::AppState;
 use crate::{settings, theme};
@@ -57,7 +57,11 @@ async fn dashboard(State(state): State<AppState>, AuthUser(user, ctx): AuthUser)
     let active_services: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM services WHERE user_id=$1 AND status='active'").bind(uid).fetch_one(&state.db).await?;
     let (unpaid_count, unpaid_total): (i64, rust_decimal::Decimal) = sqlx::query_as(
-        "SELECT COUNT(*), COALESCE(SUM(total),0)::NUMERIC(12,2) FROM invoices WHERE user_id=$1 AND status='unpaid'",
+        // Reste à payer réel : total − paiements reçus (mêmes règles que billing::invoice_balance :
+        // transactions `completed` et `refunded`, les remboursements étant des montants négatifs).
+        "SELECT COUNT(*), COALESCE(SUM(GREATEST(i.total - COALESCE((SELECT SUM(t.amount) FROM transactions t \
+           WHERE t.invoice_id = i.id AND t.status IN ('completed','refunded')), 0), 0)), 0)::NUMERIC(12,2) \
+         FROM invoices i WHERE i.user_id=$1 AND i.status='unpaid'",
     )
     .bind(uid)
     .fetch_one(&state.db)
@@ -396,7 +400,7 @@ async fn twofa_enable(State(state): State<AppState>, AuthUser(user, ctx): AuthUs
         ctx.flash(&state, "error", msg).await;
         return redirect("/client/security#2fa");
     }
-    if !verify_totp(&secret, &f.code) {
+    if !verify_totp_once(user.id, &secret, &f.code) {
         rate_hit(&key);
         ctx.flash(&state, "error", "Code invalide. Vérifiez l'heure de votre téléphone et réessayez.").await;
         return redirect("/client/security#2fa");

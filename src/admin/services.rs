@@ -167,8 +167,9 @@ async fn show(State(state): State<AppState>, AdminUser(_a, ctx): AdminUser, Path
     )
     .await?;
     let servers = rows(db, "SELECT id, name, kind, active FROM servers ORDER BY name").await?;
+    // L'admin peut aussi réinstaller avec un template masqué (provisioning::reinstall_as, allow_hidden).
     let templates = match svc.server_id {
-        Some(sid) => rows_by(db, "SELECT id, name, family, visible FROM os_templates WHERE server_id=$1 ORDER BY sort, name", sid).await?,
+        Some(sid) => rows_by(db, "SELECT id, name, family, visible FROM os_templates WHERE server_id=$1 ORDER BY visible DESC, sort, name", sid).await?,
         None => json!([]),
     };
     let password = provisioning::decrypt_password(&state, &svc);
@@ -237,7 +238,8 @@ async fn update(
         if v.is_empty() { None } else { Some(v) }
     };
     sqlx::query(
-        "UPDATE services SET price=$2, billing_cycle=$3, next_due=$4, label=$5, hostname=$6, external_id=$7, external_ref=$8, \
+        "UPDATE services SET price=$2, billing_cycle=$3, next_due=$4, \
+                billing_day = CASE WHEN $4::date IS DISTINCT FROM next_due THEN EXTRACT(DAY FROM $4::date)::smallint ELSE billing_day END, label=$5, hostname=$6, external_id=$7, external_ref=$8, \
                 server_id=$9, updated_at=now() WHERE id=$1",
     )
     .bind(id)
@@ -291,6 +293,21 @@ async fn provision_now(State(state): State<AppState>, AdminUser(admin, ctx): Adm
     Ok(back(id))
 }
 
+/// Message d'erreur d'un module, identifiants du serveur du service masqués.
+async fn err_msg(state: &AppState, id: i64, e: &anyhow::Error) -> String {
+    let msg = format!("{e:#}");
+    let server = sqlx::query_as::<_, crate::models::Server>("SELECT sv.* FROM servers sv JOIN services s ON s.server_id = sv.id WHERE s.id=$1")
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten();
+    match server {
+        Some(sv) => super::servers::redact(&msg, &sv),
+        None => msg,
+    }
+}
+
 /// Exécute une action de provisioning et transforme le résultat en flash.
 async fn run(state: &AppState, ctx: &crate::auth::Ctx, id: i64, action: &str, ok: &str, r: anyhow::Result<()>) {
     match r {
@@ -299,10 +316,21 @@ async fn run(state: &AppState, ctx: &crate::auth::Ctx, id: i64, action: &str, ok
             ctx.flash(state, "success", ok).await;
         }
         Err(e) => {
-            ctx.log(state, &format!("admin.service.{action}"), json!({"service_id": id, "error": format!("{e:#}")})).await;
-            ctx.flash(state, "error", format!("Échec : {e:#}")).await;
+            let msg = err_msg(state, id, &e).await;
+            ctx.log(state, &format!("admin.service.{action}"), json!({"service_id": id, "error": msg})).await;
+            ctx.flash(state, "error", format!("Échec : {msg}")).await;
         }
     }
+}
+
+/// Refuse une action si le service n'est pas dans l'un des statuts attendus.
+async fn require_status(state: &AppState, ctx: &crate::auth::Ctx, svc: &Service, allowed: &[&str], what: &str) -> bool {
+    if allowed.contains(&svc.status.as_str()) {
+        return true;
+    }
+    let label = STATUSES.iter().find(|(k, _)| *k == svc.status).map(|(_, l)| *l).unwrap_or(svc.status.as_str());
+    ctx.flash(state, "error", format!("{what} impossible : le service est au statut « {label} ».")).await;
+    false
 }
 
 async fn suspend(
@@ -312,7 +340,11 @@ async fn suspend(
     Form(f): Form<Vec<(String, String)>>,
 ) -> AppResult<Response> {
     let f = Fm(f);
-    load_service(&state, id).await?;
+    let svc = load_service(&state, id).await?;
+    // Un service jamais créé (en attente, en échec) ne doit pas devenir « suspendu » puis « actif ».
+    if !require_status(&state, &ctx, &svc, &["active", "suspended"], "Suspension").await {
+        return Ok(back(id));
+    }
     let reason = if f.s("reason").is_empty() { "Suspendu par l'administration".to_string() } else { f.s("reason") };
     let r = provisioning::suspend(&state, id, &reason).await;
     run(&state, &ctx, id, "suspend", "Service suspendu.", r).await;
@@ -320,7 +352,10 @@ async fn suspend(
 }
 
 async fn unsuspend(State(state): State<AppState>, AdminUser(_a, ctx): AdminUser, Path(id): Path<i64>) -> AppResult<Response> {
-    load_service(&state, id).await?;
+    let svc = load_service(&state, id).await?;
+    if !require_status(&state, &ctx, &svc, &["suspended"], "Réactivation").await {
+        return Ok(back(id));
+    }
     let r = provisioning::unsuspend(&state, id).await;
     run(&state, &ctx, id, "unsuspend", "Service réactivé.", r).await;
     Ok(back(id))
@@ -351,18 +386,25 @@ async fn reinstall(
 ) -> AppResult<Response> {
     let f = Fm(f);
     load_service(&state, id).await?;
-    match provisioning::reinstall(&state, id, f.i64o("template_id"), Some(admin.id)).await {
+    match provisioning::reinstall_as(&state, id, f.i64o("template_id"), Some(admin.id), true).await {
         Ok(_pw) => {
             ctx.log(&state, "admin.service.reinstall", json!({"service_id": id, "template_id": f.i64o("template_id")})).await;
             ctx.flash(&state, "success", "Réinstallation lancée. Un nouveau mot de passe a été généré (visible dans les identifiants).").await;
         }
-        Err(e) => ctx.flash(&state, "error", format!("Échec de la réinstallation : {e:#}")).await,
+        Err(e) => {
+            let msg = err_msg(&state, id, &e).await;
+            ctx.log(&state, "admin.service.reinstall", json!({"service_id": id, "error": msg})).await;
+            ctx.flash(&state, "error", format!("Échec de la réinstallation : {msg}")).await
+        }
     }
     Ok(back(id))
 }
 
 async fn change_package(State(state): State<AppState>, AdminUser(_a, ctx): AdminUser, Path(id): Path<i64>) -> AppResult<Response> {
-    load_service(&state, id).await?;
+    let svc = load_service(&state, id).await?;
+    if !require_status(&state, &ctx, &svc, &["active", "suspended"], "Application de l'offre").await {
+        return Ok(back(id));
+    }
     let r = provisioning::change_package(&state, id).await;
     run(&state, &ctx, id, "change_package", "Ressources de l'offre appliquées au service.", r).await;
     Ok(back(id))

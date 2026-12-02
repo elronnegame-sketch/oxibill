@@ -21,6 +21,10 @@
     </nav>
   </aside>
   <div class="main">
+    {% if impersonating %}<div class="alert alert-warning impersonation-bar" role="status" style="margin:0;border-radius:0;display:flex;gap:.75rem;align-items:center;justify-content:space-between;flex-wrap:wrap">
+      <span>Vous êtes connecté en tant que <strong>{% if user.first_name %}{{ user.first_name }} {{ user.last_name }}{% else %}{{ user.email }}{% endif %}</strong> ({{ user.email }}).</span>
+      <form method="post" action="/admin/return"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-sm btn-warning">Revenir à l'administration</button></form>
+    </div>{% endif %}
     <header class="topbar">
       <button class="btn btn-ghost btn-icon nav-burger" data-toggle="#sidebar" aria-label="Menu">☰</button>
       <div class="topbar-title">{% block page_title %}{% endblock page_title %}</div>

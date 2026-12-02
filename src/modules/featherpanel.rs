@@ -1119,6 +1119,14 @@ impl Provisioner for FeatherPanel {
         let srv = self.admin_server(svc).await?;
         let uuid = srv.get("owner").map(|o| v_str(o, "uuid")).unwrap_or_default();
         anyhow::ensure!(!uuid.is_empty(), "Propriétaire du serveur introuvable");
+        // Seul un compte créé par Oxibill pour CE client peut voir son mot de passe changé (jamais un
+        // compte préexistant, potentiellement administrateur du panel, trouvé par e-mail).
+        let d = self.get(&format!("/api/admin/users/{}", urlencoding::encode(&uuid))).await?;
+        let owner = d.get("user").cloned().unwrap_or(d);
+        anyhow::ensure!(
+            v_str(&owner, "external_id") == format!("oxibill-user-{}", svc.user_id),
+            "Réinitialisation non supportée pour ce compte panel (compte non géré par Oxibill) : utilisez « Mot de passe oublié » sur le panel"
+        );
         self.call(
             Method::PATCH,
             &format!("/api/admin/users/{}", urlencoding::encode(&uuid)),

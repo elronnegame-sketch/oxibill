@@ -9,7 +9,7 @@
 //! - `invoices.subtotal` = somme des lignes HT (remises négatives incluses), `tax` = TVA, `total` = TTC.
 //! - Le reste à payer = `total` − somme des transactions `completed` de la facture.
 //! - `credit_applied` = part réglée avec le crédit du compte (informatif).
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -23,6 +23,8 @@ pub mod calc;
 pub mod cron;
 pub mod gateways;
 pub mod routes;
+#[cfg(test)]
+mod tests;
 
 pub use calc::{fmt_money, round2};
 
@@ -230,9 +232,18 @@ async fn compute_quote(state: &AppState, cart: &Cart) -> anyhow::Result<(CartQuo
         // Remise
         let mut discount = Decimal::ZERO;
         let mut recurring_net = recurring;
+        // Règle des coupons :
+        // - `percent` : la remise s'applique à chaque ligne éligible (récurrent + installation) ;
+        // - `fixed` : le montant est accordé UNE SEULE FOIS par commande, réparti dans l'ordre du
+        //   panier sur les lignes éligibles sans jamais dépasser leur montant (voir plus bas) ;
+        // - coupon récurrent (`recurring`) : le prix récurrent de CHAQUE service éligible est
+        //   remisé à chaque renouvellement (pourcentage, ou montant fixe borné au prix récurrent).
+        //   Un montant fixe récurrent est donc une remise « par service et par période ».
         if let Some(c) = &coupon {
             if c.applies_to(product.id) {
-                discount = calc::coupon_discount(&c.kind, c.value, recurring + setup);
+                if c.kind != "fixed" {
+                    discount = calc::coupon_discount(&c.kind, c.value, recurring + setup);
+                }
                 if c.recurring {
                     recurring_net = recurring - calc::coupon_discount(&c.kind, c.value, recurring);
                 }
@@ -274,6 +285,14 @@ async fn compute_quote(state: &AppState, cart: &Cart) -> anyhow::Result<(CartQuo
                 l.discount = Decimal::ZERO;
                 l.recurring_net = l.recurring_gross;
             }
+        }
+    }
+    if let Some(c) = coupon.as_ref().filter(|c| c.kind == "fixed") {
+        let mut remaining = round2(c.value.max(Decimal::ZERO));
+        for l in calcs.iter_mut().filter(|l| c.applies_to(l.product.id)) {
+            let d = remaining.min(l.recurring_gross + l.setup).max(Decimal::ZERO);
+            l.discount = d;
+            remaining -= d;
         }
     }
     quote.coupon = coupon.as_ref().map(|c| c.code.clone());
@@ -596,6 +615,7 @@ pub(crate) async fn record_payment(
     external_id: &str,
     amount: Decimal,
     raw: Value,
+    require_open: bool,
 ) -> anyhow::Result<Option<PaidEffects>> {
     let amount = round2(amount);
     if amount < Decimal::ZERO {
@@ -615,6 +635,11 @@ pub(crate) async fn record_payment(
         if exists.is_some() {
             return Ok(None);
         }
+    }
+    // Saisie manuelle / crédit : la facture doit encore être ouverte (vérifié sous verrou, ce qui
+    // neutralise un double clic qui transformerait le second paiement en crédit).
+    if require_open && inv.status != "unpaid" && inv.status != "draft" {
+        anyhow::bail!("Cette facture n'est plus en attente de paiement.");
     }
     sqlx::query(
         "INSERT INTO transactions (user_id, invoice_id, gateway, external_id, amount, currency, status, raw) VALUES ($1,$2,$3,$4,$5,$6,'completed',$7)",
@@ -702,12 +727,18 @@ pub(crate) async fn record_payment(
                     continue;
                 };
                 let months = cycle_months(&svc.billing_cycle);
+                let anchor: Option<i16> = sqlx::query_scalar("SELECT billing_day FROM services WHERE id=$1")
+                    .bind(sid)
+                    .fetch_one(&mut *conn)
+                    .await?;
+                let anchor = anchor.and_then(|a| u32::try_from(a).ok());
                 match svc.status.as_str() {
                     "pending" => {
                         if svc.next_due.is_none() && months > 0 {
-                            sqlx::query("UPDATE services SET next_due=$2, updated_at=now() WHERE id=$1")
+                            sqlx::query("UPDATE services SET next_due=$2, billing_day=$3, updated_at=now() WHERE id=$1")
                                 .bind(sid)
                                 .bind(calc::add_months(today, months))
+                                .bind(today.day() as i16)
                                 .execute(&mut *conn)
                                 .await?;
                         }
@@ -720,12 +751,15 @@ pub(crate) async fn record_payment(
                                 // facture de renouvellement couvrant exactement la période due
                                 (Some(ps), Some(pe), Some(nd)) if ps == nd => pe,
                                 (_, Some(pe), Some(nd)) if pe <= nd => nd, // période déjà couverte
-                                (_, _, Some(nd)) => calc::add_months(nd, months),
+                                (_, _, Some(nd)) => calc::add_months_anchored(nd, months, anchor),
                                 (_, _, None) => calc::add_months(today, months),
                             };
-                            sqlx::query("UPDATE services SET next_due=$2, updated_at=now() WHERE id=$1")
+                            // L'ancre est conservée tant qu'elle reste cohérente avec la nouvelle échéance.
+                            let new_anchor = calc::effective_anchor(new_due, anchor.or(svc.next_due.map(|d| d.day())));
+                            sqlx::query("UPDATE services SET next_due=$2, billing_day=$3, updated_at=now() WHERE id=$1")
                                 .bind(sid)
                                 .bind(new_due)
+                                .bind(new_anchor as i16)
                                 .execute(&mut *conn)
                                 .await?;
                         }
@@ -816,8 +850,33 @@ pub async fn mark_invoice_paid_raw(
     amount: Decimal,
     raw: Value,
 ) -> anyhow::Result<()> {
+    record_and_apply(state, invoice_id, gateway, external_id, amount, raw, false).await
+}
+
+/// Comme `mark_invoice_paid_raw`, mais échoue si la facture n'est plus `unpaid`/`draft` au moment
+/// du verrouillage (saisie manuelle par l'administration : protège du double envoi du formulaire).
+pub async fn mark_invoice_paid_strict(
+    state: &AppState,
+    invoice_id: i64,
+    gateway: &str,
+    external_id: &str,
+    amount: Decimal,
+    raw: Value,
+) -> anyhow::Result<()> {
+    record_and_apply(state, invoice_id, gateway, external_id, amount, raw, true).await
+}
+
+async fn record_and_apply(
+    state: &AppState,
+    invoice_id: i64,
+    gateway: &str,
+    external_id: &str,
+    amount: Decimal,
+    raw: Value,
+    require_open: bool,
+) -> anyhow::Result<()> {
     let mut tx = state.db.begin().await?;
-    let fx = record_payment(&mut tx, invoice_id, gateway, external_id, amount, raw).await?;
+    let fx = record_payment(&mut tx, invoice_id, gateway, external_id, amount, raw, require_open).await?;
     tx.commit().await?;
     match fx {
         Some(fx) => {
@@ -841,17 +900,19 @@ pub async fn is_credit_invoice(conn: &mut PgConnection, invoice_id: i64) -> anyh
 /// Paye (tout ou partie) une facture avec le crédit du client.
 pub async fn apply_credit(state: &AppState, invoice_id: i64, user_id: i64) -> anyhow::Result<()> {
     let mut tx = state.db.begin().await?;
-    let credit: Decimal = sqlx::query_scalar("SELECT credit FROM users WHERE id=$1 FOR UPDATE")
-        .bind(user_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("Client introuvable."))?;
+    // Ordre des verrous : facture puis client (le même que record_payment -> adjust_credit),
+    // pour éviter un interblocage avec un webhook concurrent sur la même facture.
     let inv = sqlx::query_as::<_, Invoice>("SELECT * FROM invoices WHERE id=$1 AND user_id=$2 FOR UPDATE")
         .bind(invoice_id)
         .bind(user_id)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| anyhow::anyhow!("Facture introuvable."))?;
+    let credit: Decimal = sqlx::query_scalar("SELECT credit FROM users WHERE id=$1 FOR UPDATE")
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("Client introuvable."))?;
     if inv.status != "unpaid" {
         anyhow::bail!("Cette facture n'est pas en attente de paiement.");
     }
@@ -865,7 +926,7 @@ pub async fn apply_credit(state: &AppState, invoice_id: i64, user_id: i64) -> an
         anyhow::bail!(if balance <= Decimal::ZERO { "Cette facture est déjà soldée." } else { "Votre solde de crédit est insuffisant." });
     }
     adjust_credit(&mut tx, user_id, -use_amount, &format!("Paiement de la facture {}", inv.number), Some(inv.id), None).await?;
-    let fx = record_payment(&mut tx, inv.id, "credit", "", use_amount, json!({})).await?;
+    let fx = record_payment(&mut tx, inv.id, "credit", "", use_amount, json!({}), true).await?;
     tx.commit().await?;
     if let Some(fx) = fx {
         apply_effects(state, fx).await;

@@ -86,7 +86,8 @@ async fn index(State(state): State<AppState>, AdminUser(_a, ctx): AdminUser) -> 
         "invoice_days_before": cfg_str(&general, "invoice_days_before").unwrap_or_else(|| "7".into()),
         "suspend_after_days": cfg_str(&general, "suspend_after_days").unwrap_or_else(|| "3".into()),
         "terminate_after_days": cfg_str(&general, "terminate_after_days").unwrap_or_else(|| "14".into()),
-        "allow_registration": cfg_bool(&general, "allow_registration"),
+        // Même règle que le site public : absent = inscriptions ouvertes.
+        "allow_registration": general.get("allow_registration").map(|_| cfg_bool(&general, "allow_registration")).unwrap_or(true),
         "maintenance": cfg_bool(&general, "maintenance"),
         "default_language": cfg_str(&general, "default_language").unwrap_or_else(|| "fr".into()),
     });

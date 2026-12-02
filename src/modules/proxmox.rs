@@ -995,13 +995,18 @@ impl Proxmox {
         let hostname = sanitize_hostname(&ctx.hostname, vmid);
         let vm = VmRef { node: node.clone(), kind: spec.kind, vmid };
 
+        // `created` passe à vrai dès que Proxmox a accepté la création du VMID : avant, le VMID peut
+        // appartenir à une autre machine (course entre deux provisionings) et ne doit JAMAIS être supprimé.
+        let mut created = false;
         let result = match spec.kind {
-            VmKind::Qemu => self.create_qemu(ctx, &spec, &net, &vm, &template.external_ref, &template.family, &hostname).await,
-            VmKind::Lxc => self.create_lxc(ctx, &spec, &net, &vm, &template.external_ref, &hostname).await,
+            VmKind::Qemu => {
+                self.create_qemu(ctx, &spec, &net, &vm, &template.external_ref, &template.family, &hostname, &mut created).await
+            }
+            VmKind::Lxc => self.create_lxc(ctx, &spec, &net, &vm, &template.external_ref, &hostname, &mut created).await,
         };
         if let Err(e) = result {
             // nettoyage best-effort pour ne pas laisser une machine à moitié configurée
-            if !is_not_found(&e) {
+            if created {
                 if let Err(ce) = self.destroy(&vm).await {
                     tracing::warn!("proxmox: nettoyage de {} {} impossible : {ce:#}", vm.kind.as_str(), vm.vmid);
                 }
@@ -1033,6 +1038,7 @@ impl Proxmox {
         template_ref: &str,
         family: &str,
         hostname: &str,
+        created: &mut bool,
     ) -> anyhow::Result<()> {
         let (tnode, tvmid) = parse_template_ref(template_ref)?;
         let tnode = match tnode {
@@ -1059,6 +1065,7 @@ impl Proxmox {
             .post(&format!("/nodes/{}/qemu/{tvmid}/clone", enc(&tnode)), &p)
             .await
             .with_context(|| format!("clonage du template {tvmid} (node {tnode})"))?;
+        *created = true;
         self.run_task(&tnode, upid, TASK_TIMEOUT).await.context("clonage du template")?;
 
         // 2. configuration
@@ -1083,6 +1090,7 @@ impl Proxmox {
         vm: &VmRef,
         ostemplate: &str,
         hostname: &str,
+        created: &mut bool,
     ) -> anyhow::Result<()> {
         let storage = spec
             .storage
@@ -1090,6 +1098,7 @@ impl Proxmox {
             .ok_or_else(|| anyhow!("Stockage disque non défini (produit ou serveur) : requis pour créer un conteneur LXC"))?;
         let p = lxc_create_params(spec, net, vm.vmid, ostemplate.trim(), hostname, &ctx.password, &ctx.ssh_keys, &storage);
         let res = self.post(&format!("/nodes/{}/lxc", enc(&vm.node)), &p).await.context("création du conteneur")?;
+        *created = true;
         self.run_task(&vm.node, res, TASK_TIMEOUT).await.context("création du conteneur")
     }
 
@@ -1325,6 +1334,20 @@ impl Provisioner for Proxmox {
     }
 
     async fn reinstall(&self, ctx: &ProvisionCtx) -> anyhow::Result<()> {
+        // Vérifications AVANT la suppression : une réinstallation impossible ne doit pas détruire la VM.
+        let template = ctx.template.as_ref().ok_or_else(|| anyhow!("Aucun template d'OS sélectionné pour la réinstallation"))?;
+        let mut spec = Spec::from_config(&ctx.config, self.server_cfg());
+        spec.kind = self.resolve_kind(ctx, &spec);
+        match spec.kind {
+            VmKind::Qemu => {
+                parse_template_ref(&template.external_ref)?;
+            }
+            VmKind::Lxc => {
+                if spec.storage.is_none() {
+                    bail!("Stockage disque non défini (produit ou serveur) : requis pour recréer un conteneur LXC");
+                }
+            }
+        }
         let vm = self.vm_ref(&ctx.service).await?;
         // conserver la MAC actuelle (sinon celle de l'IP)
         let mac = match self.vm_config(&vm).await {
@@ -1480,7 +1503,8 @@ impl Provisioner for Proxmox {
 
     async fn backup_restore(&self, svc: &Service, id: &str) -> anyhow::Result<()> {
         let vm = self.vm_ref(svc).await?;
-        if !backup_belongs_to(id, vm.vmid) {
+        // L'identifiant vient du navigateur : il doit figurer dans la liste des sauvegardes de CETTE machine.
+        if !backup_belongs_to(id, vm.vmid) || !self.backups_list(svc).await?.iter().any(|b| b.id == id) {
             bail!("Cette sauvegarde n'appartient pas à ce service");
         }
         self.stop_if_running(&vm).await.context("arrêt avant restauration")?;
@@ -1518,7 +1542,8 @@ impl Provisioner for Proxmox {
 
     async fn backup_delete(&self, svc: &Service, id: &str) -> anyhow::Result<()> {
         let vm = self.vm_ref(svc).await?;
-        if !backup_belongs_to(id, vm.vmid) {
+        // L'identifiant vient du navigateur : il doit figurer dans la liste des sauvegardes de CETTE machine.
+        if !backup_belongs_to(id, vm.vmid) || !self.backups_list(svc).await?.iter().any(|b| b.id == id) {
             bail!("Cette sauvegarde n'appartient pas à ce service");
         }
         let storage = id.split_once(':').map(|(s, _)| s).ok_or_else(|| anyhow!("Identifiant de sauvegarde invalide : {id}"))?;

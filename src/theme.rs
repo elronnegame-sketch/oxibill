@@ -154,6 +154,9 @@ pub async fn render(state: &AppState, ctx: &Ctx, template: &str, mut c: tera::Co
     c.insert("path", &ctx.path);
     c.insert("year", &chrono::Utc::now().format("%Y").to_string());
     c.insert("version", env!("CARGO_PKG_VERSION"));
+    // Usurpation en cours (« se connecter en tant que ») : bandeau de retour à l'administration.
+    let impersonating = ctx.user.is_some() && ctx.get_data("impersonator").and_then(|v| v.as_i64()).is_some();
+    c.insert("impersonating", &impersonating);
     let cart_count = ctx.get_data("cart").and_then(|c| c.get("items")).and_then(|i| i.as_array()).map(|a| a.len()).unwrap_or(0);
     c.insert("cart_count", &cart_count);
     let html = state.tera.read().await.render(template, &c)?;

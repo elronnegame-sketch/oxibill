@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Oxibill — installateur (Debian 11/12, Ubuntu 22.04/24.04)
+#  Oxibill — installateur (Debian 11/12/13, Ubuntu 22.04/24.04)
 #
 #  Installation en une ligne :
-#    bash <(curl -sSL https://raw.githubusercontent.com/elronnegame-sketch/oxibill/main/install.sh)
+#    bash <(curl -fsSL https://raw.githubusercontent.com/elronnegame-sketch/oxibill/main/install.sh)
 #
 #  Mode non interactif (exemple) :
 #    OXIBILL_ACTION=install OXIBILL_DOMAIN=billing.example.com \
@@ -16,7 +16,7 @@
 #
 #  Variables reconnues :
 #    OXIBILL_REPO            dépôt GitHub « owner/nom » (image ghcr.io/<repo>, URL raw)
-#    OXIBILL_TAG             tag de l'image (défaut : latest)
+#    OXIBILL_TAG             tag de l'image (défaut : latest ; à la mise à jour, remplace celui du .env)
 #    OXIBILL_DIR             dossier d'installation (défaut : /opt/oxibill)
 #    OXIBILL_ACTION          install | update | domain | backup | uninstall (=> pas de menu)
 #    OXIBILL_DOMAIN          domaine public (ex : billing.example.com) — facultatif
@@ -27,14 +27,28 @@
 #    OXIBILL_ADMIN_PASSWORD  mot de passe du premier administrateur (10 caractères min.)
 #    OXIBILL_PURGE=1         désinstallation : supprime aussi les données (base, fichiers)
 #    OXIBILL_SKIP_PORT_CHECK=1  ne pas vérifier que 80/443 sont libres
-#    OXIBILL_YES=1           répond « oui » aux confirmations
+#    OXIBILL_YES=1           répond « oui » aux confirmations (jamais à la suppression des données)
+#    OXIBILL_WAIT=180        délai max. (secondes) d'attente du démarrage d'Oxibill
 # =============================================================================
 set -Eeuo pipefail
 
+# Valeurs explicitement fournies par l'utilisateur (prioritaires sur le .env existant).
+USER_REPO="${OXIBILL_REPO:-}"
+USER_TAG="${OXIBILL_TAG:-}"
+OXIBILL_DIR="${OXIBILL_DIR:-/opt/oxibill}"
+OXIBILL_DIR="${OXIBILL_DIR%/}"
+# Réglages existants (mise à jour, domaine…) : on reprend le dépôt et le tag du .env.
+if [[ -z $USER_REPO && -r $OXIBILL_DIR/.env ]]; then
+  OXIBILL_REPO=$(grep -E '^OXIBILL_REPO=' "$OXIBILL_DIR/.env" | tail -n1 | cut -d= -f2- || true)
+fi
+if [[ -z $USER_TAG && -r $OXIBILL_DIR/.env ]]; then
+  OXIBILL_TAG=$(grep -E '^OXIBILL_TAG=' "$OXIBILL_DIR/.env" | tail -n1 | cut -d= -f2- || true)
+fi
 OXIBILL_REPO="${OXIBILL_REPO:-elronnegame-sketch/oxibill}"
 OXIBILL_TAG="${OXIBILL_TAG:-latest}"
-OXIBILL_DIR="${OXIBILL_DIR:-/opt/oxibill}"
 OXIBILL_IMAGE="ghcr.io/${OXIBILL_REPO,,}"
+# apt sans questions (needrestart d'Ubuntu ouvre sinon une fenêtre bloquante).
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
 RAW_URL="https://raw.githubusercontent.com/${OXIBILL_REPO}/main"
 
 # ----------------------------------------------------------------- affichage
@@ -92,23 +106,32 @@ confirm() { # confirm "Question" -> 0 si oui
   [[ $a =~ ^[oOyY]$ ]]
 }
 rand() { # rand LONGUEUR -> chaîne alphanumérique
-  local n=$1
-  if command -v openssl >/dev/null; then openssl rand -base64 $((n * 2)) | tr -dc 'A-Za-z0-9' | head -c "$n"
-  else tr -dc 'A-Za-z0-9' </dev/urandom | head -c "$n"; fi
+  # Pas de « tr </dev/urandom | head » : avec pipefail, le SIGPIPE de tr ferait échouer le script.
+  local n=$1 s=""
+  while ((${#s} < n)); do
+    s+=$(openssl rand -base64 96 2>/dev/null | tr -dc 'A-Za-z0-9' || true)
+    s+=$(head -c 256 /dev/urandom | tr -dc 'A-Za-z0-9' || true)
+  done
+  printf '%s' "${s:0:n}"
 }
 
 # ----------------------------------------------------------------- vérifications
-check_root() { [[ $EUID -eq 0 ]] || die "Ce script doit être exécuté en root (sudo -i)."; }
+check_root() {
+  [[ $EUID -eq 0 ]] || die "Ce script doit être exécuté en root (sudo -i)."
+  [[ $OXIBILL_DIR == /?* && $OXIBILL_DIR != *[[:space:]]* ]] || die "OXIBILL_DIR doit être un chemin absolu sans espace (actuel : « $OXIBILL_DIR »)."
+}
 
 check_os() {
   [[ -r /etc/os-release ]] || die "Système non reconnu (/etc/os-release absent)."
   # shellcheck disable=SC1091
   . /etc/os-release
-  case "${ID}:${VERSION_ID}" in
-    debian:11|debian:12|ubuntu:22.04|ubuntu:24.04) ok "Système supporté : ${PRETTY_NAME}" ;;
-    debian:*|ubuntu:*) warn "Version non testée : ${PRETTY_NAME}. Poursuite à vos risques."
-                       confirm "Continuer quand même ?" || exit 1 ;;
-    *) die "Système non supporté : ${PRETTY_NAME:-inconnu} (Debian 11/12 ou Ubuntu 22.04/24.04 requis)." ;;
+  # VERSION_ID est absent sur Debian testing/sid : « :- » évite l'arrêt par set -u.
+  case "${ID:-}:${VERSION_ID:-}" in
+    debian:11|debian:12|debian:13|ubuntu:22.04|ubuntu:24.04) ok "Système supporté : ${PRETTY_NAME:-$ID}" ;;
+    debian:*|ubuntu:*)
+      warn "Version non testée : ${PRETTY_NAME:-${ID:-}}. Poursuite à vos risques."
+      confirm "Continuer quand même ?" || die "Abandon (OXIBILL_YES=1 pour forcer en mode non interactif)." ;;
+    *) die "Système non supporté : ${PRETTY_NAME:-inconnu} (Debian 11/12/13 ou Ubuntu 22.04/24.04 requis)." ;;
   esac
   case "$(uname -m)" in
     x86_64|aarch64|arm64) ;;
@@ -124,9 +147,15 @@ check_ports() { # check_ports PORT...
     if ss -H -ltn "sport = :$p" 2>/dev/null | grep -q .; then busy+=("$p"); fi
   done
   if ((${#busy[@]})); then
-    # Ports déjà pris par notre propre Caddy : c'est une réinstallation, pas un conflit.
-    if docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^oxibill-caddy'; then return; fi
-    die "Port(s) ${busy[*]} déjà utilisé(s) (Apache, Nginx… ?). Libérez-les : Caddy doit pouvoir les écouter."
+    # Ports déjà publiés par notre propre Caddy : ce n'est pas un conflit.
+    local ours conflict=()
+    ours=$(docker ps --filter 'label=com.docker.compose.project=oxibill' --filter 'label=com.docker.compose.service=caddy' \
+             --format '{{.Ports}}' 2>/dev/null || true)
+    for p in "${busy[@]}"; do
+      [[ $ours == *":$p->"* ]] || conflict+=("$p")
+    done
+    ((${#conflict[@]} == 0)) && { ok "Port(s) $* déjà servis par le Caddy d'Oxibill"; return 0; }
+    die "Port(s) ${conflict[*]} déjà utilisé(s) (Apache, Nginx… ?). Libérez-les : Caddy doit pouvoir les écouter (ou OXIBILL_SKIP_PORT_CHECK=1)."
   fi
   ok "Port(s) $* libre(s)"
 }
@@ -141,8 +170,13 @@ install_docker() {
     ok "Docker présent : $(docker --version)"
   fi
   if ! docker compose version >/dev/null 2>&1; then
+    # docker-compose-plugin : dépôt Docker ; docker-compose-v2 : Ubuntu ; docker-compose (v2) : Debian 13.
     info "Installation du plugin docker compose…"
-    apt-get install -y -qq docker-compose-plugin >/dev/null || die "Impossible d'installer docker-compose-plugin."
+    apt-get install -y -qq docker-compose-plugin >/dev/null 2>&1 \
+      || apt-get install -y -qq docker-compose-v2 >/dev/null 2>&1 \
+      || apt-get install -y -qq docker-compose >/dev/null 2>&1 || true
+    docker compose version >/dev/null 2>&1 \
+      || die "Plugin « docker compose » introuvable. Installez Docker depuis https://docs.docker.com/engine/install/ puis relancez."
   fi
   systemctl enable --now docker >/dev/null 2>&1 || true
   ok "Docker Compose : $(docker compose version --short)"
@@ -162,7 +196,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      DATABASE_URL: postgres://oxibill:${POSTGRES_PASSWORD}@postgres:5432/oxibill
+      DATABASE_URL: postgres://oxibill:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}@postgres:5432/oxibill
       BIND: 0.0.0.0:8080
     depends_on:
       postgres:
@@ -180,14 +214,16 @@ services:
     environment:
       POSTGRES_DB: oxibill
       POSTGRES_USER: oxibill
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U oxibill -d oxibill"]
-      interval: 10s
+      # En TCP : pendant l'initialisation, le serveur temporaire n'écoute que sur le socket Unix.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U oxibill -d oxibill"]
+      interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 20
+      start_period: 30s
     networks: [internal]
 
   caddy:
@@ -268,7 +304,7 @@ EOF
 }
 
 write_env() {
-  umask 077
+  (umask 077; : >"$OXIBILL_DIR/.env")
   cat >"$OXIBILL_DIR/.env" <<EOF
 # Généré par install.sh le $(date -u +%Y-%m-%dT%H:%M:%SZ) — À SAUVEGARDER (APP_KEY chiffre les secrets).
 OXIBILL_REPO=${OXIBILL_REPO,,}
@@ -284,12 +320,17 @@ EOF
   chmod 600 "$OXIBILL_DIR/.env"
 }
 
-env_get() { grep -E "^$1=" "$OXIBILL_DIR/.env" 2>/dev/null | tail -n1 | cut -d= -f2-; }
+# Toujours 0 : une clé absente (ancien .env) ne doit pas déclencher set -e / le piège ERR.
+env_get() { grep -E "^$1=" "$OXIBILL_DIR/.env" 2>/dev/null | tail -n1 | cut -d= -f2- || true; }
 env_set() { # env_set CLÉ VALEUR (ajoute ou remplace)
   if grep -qE "^$1=" "$OXIBILL_DIR/.env"; then
     local tmp; tmp=$(mktemp); awk -v k="$1" -v v="$2" 'BEGIN{FS=OFS="="} $1==k{print k"="v; next} {print}' "$OXIBILL_DIR/.env" >"$tmp"
     cat "$tmp" >"$OXIBILL_DIR/.env"; rm -f "$tmp"
-  else echo "$1=$2" >>"$OXIBILL_DIR/.env"; fi
+  else
+    # Ajoute un saut de ligne si le fichier n'en a pas à la fin (sinon deux clés fusionneraient).
+    if [[ -s $OXIBILL_DIR/.env && -n $(tail -c1 "$OXIBILL_DIR/.env") ]]; then echo >>"$OXIBILL_DIR/.env"; fi
+    echo "$1=$2" >>"$OXIBILL_DIR/.env"
+  fi
 }
 
 detect_ip() {
@@ -306,15 +347,20 @@ ask_domain() {
     if has_tty; then
       info "Pas encore de nom de domaine ? Laissez vide : le site sera accessible sur http://IP-du-serveur"
       info "et vous pourrez ajouter un domaine plus tard (menu « Configurer le nom de domaine »)."
-      read -r -p "Nom de domaine (ex : billing.example.com, vide = aucun) : " DOMAIN <"$TTY"
+      read -r -p "Nom de domaine (ex : billing.example.com, vide = aucun) : " DOMAIN <"$TTY" || DOMAIN=""
     else
       die "Indiquez OXIBILL_DOMAIN, ou OXIBILL_NO_DOMAIN=1 pour installer sans domaine."
     fi
   fi
   DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}"; DOMAIN="${DOMAIN,,}"
   if [[ -z $DOMAIN ]]; then
-    [[ -n $PUBLIC_IP ]] || PUBLIC_IP=$(detect_ip)
-    ask PUBLIC_IP "Adresse IP publique du serveur" "$PUBLIC_IP"
+    if [[ -z $PUBLIC_IP ]]; then
+      local detected; detected=$(detect_ip)
+      # En interactif, on fait confirmer l'IP détectée (hostname -I peut donner une IP privée).
+      if has_tty; then read -r -p "Adresse IP publique du serveur [${detected:-?}] : " PUBLIC_IP <"$TTY" || PUBLIC_IP=""; fi
+      PUBLIC_IP=${PUBLIC_IP:-$detected}
+    fi
+    [[ -n $PUBLIC_IP ]] || die "Adresse IP publique non détectée : précisez OXIBILL_PUBLIC_IP."
     [[ $PUBLIC_IP =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "Adresse IP invalide : $PUBLIC_IP"
     LE_EMAIL=""
     SITE_URL="http://${PUBLIC_IP}"
@@ -322,7 +368,7 @@ ask_domain() {
     warn "Les paiements Stripe/PayPal exigent en pratique un domaine en HTTPS."
     return
   fi
-  [[ $DOMAIN =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]] || die "Domaine invalide : $DOMAIN"
+  [[ $DOMAIN =~ ^([a-z0-9-]+\.)+([a-z]{2,}|xn--[a-z0-9-]+)$ ]] || die "Domaine invalide : $DOMAIN"
   ask LE_EMAIL "E-mail pour Let's Encrypt (certificat HTTPS)"
   [[ $LE_EMAIL == *@*.* ]] || die "E-mail Let's Encrypt invalide."
   SITE_URL="https://${DOMAIN}"
@@ -332,7 +378,8 @@ ask_domain() {
   ip_dns=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk 'NR==1{print $1}' || true)
   if [[ -n $ip_pub && $ip_dns != "$ip_pub" ]]; then
     warn "Le domaine $DOMAIN pointe vers « ${ip_dns:-aucune IP} » mais ce serveur est $ip_pub : le certificat HTTPS échouera tant que le DNS n'est pas à jour."
-    confirm "Continuer ?" || exit 1
+    # Non interactif : simple avertissement (Caddy réessaie tout seul une fois le DNS à jour).
+    if has_tty && [[ ${OXIBILL_YES:-0} != 1 ]]; then confirm "Continuer ?" || die "Abandon."; fi
   fi
 }
 
@@ -343,23 +390,117 @@ set_site_url() {
     || warn "Impossible de mettre à jour l'URL du site en base (à corriger dans Paramètres → Général)."
 }
 
+# Demande dangereuse : jamais acceptée automatiquement par OXIBILL_YES, exige un terminal.
+confirm_danger() { # confirm_danger "Question" -> 0 si l'utilisateur tape OUI
+  has_tty || return 1
+  local a; read -r -p "$1 [tapez OUI pour confirmer] : " a <"$TTY" || return 1
+  [[ $a == OUI || $a == oui ]]
+}
+
+# Attend que PostgreSQL accepte les connexions (TCP, comme le healthcheck).
+wait_postgres() {
+  local i
+  for ((i = 0; i < 60; i++)); do
+    dc exec -T postgres pg_isready -q -h 127.0.0.1 -U oxibill -d oxibill >/dev/null 2>&1 && return 0
+    sleep 2
+  done
+  return 1
+}
+
+ensure_postgres() {
+  local running
+  running=$(dc ps -q --status running postgres 2>/dev/null || true)
+  if [[ -z $running ]]; then
+    info "Démarrage de PostgreSQL…"
+    dc up -d postgres >/dev/null 2>&1 || return 1
+  fi
+  wait_postgres
+}
+
 wait_healthy() {
-  info "Attente du démarrage d'Oxibill (migrations, jusqu'à 3 min)…"
-  local cid status i
-  for i in $(seq 1 90); do
-    cid=$(dc ps -q oxibill 2>/dev/null || true)
+  local timeout=${OXIBILL_WAIT:-180}
+  [[ $timeout =~ ^[0-9]+$ ]] || timeout=180
+  info "Attente du démarrage d'Oxibill (migrations ; jusqu'à ${timeout} s)…"
+  local cid="" state="" restarts=0 health="" restarts0="" reason="" start=$SECONDS last=$SECONDS
+  while ((SECONDS - start < timeout)); do
+    cid=$(dc ps -aq oxibill 2>/dev/null || true); cid=${cid%%$'\n'*}
     if [[ -n $cid ]]; then
-      status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" 2>/dev/null || echo unknown)
-      [[ $status == healthy ]] && { ok "Oxibill est opérationnel"; return 0; }
-      [[ $status == exited || $status == dead ]] && break
+      read -r state restarts health <<<"$(docker inspect -f \
+        '{{.State.Status}} {{.RestartCount}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' \
+        "$cid" 2>/dev/null || echo "absent 0 none")"
+      [[ $restarts =~ ^[0-9]+$ ]] || restarts=0
+      [[ -n $restarts0 ]] || restarts0=$restarts
+      if [[ $health == healthy ]]; then ok "Oxibill est opérationnel ($((SECONDS - start)) s)"; return 0; fi
+      if [[ $health == none && $state == running ]] && ((SECONDS - start >= 20)); then
+        ok "Oxibill est démarré (image sans contrôle de santé)"; return 0
+      fi
+      if [[ $health == unhealthy ]]; then reason="le contrôle de santé /health échoue"; break; fi
+      if [[ $state == exited || $state == dead ]]; then reason="le conteneur s'est arrêté (état : $state)"; break; fi
+      # Plantage au démarrage + « restart: unless-stopped » = boucle de redémarrages : inutile d'attendre.
+      if ((restarts - restarts0 >= 3)); then reason="le conteneur redémarre en boucle ($((restarts - restarts0)) redémarrages)"; break; fi
+    fi
+    if ((SECONDS - last >= 15)); then
+      info "… toujours en attente (état : ${state:-création}, santé : ${health:-?}, $((SECONDS - start)) s)"
+      last=$SECONDS
     fi
     sleep 2
   done
-  warn "Oxibill ne répond pas. État des conteneurs :"
-  dc ps -a 2>&1 || true
+  [[ -n $reason ]] || reason="pas prêt après ${timeout} s (OXIBILL_WAIT=… pour attendre plus)"
+  warn "Oxibill ne démarre pas : $reason."
+  warn "État des conteneurs :"
+  dc ps -a >&2 || true
   warn "Dernières lignes du journal d'Oxibill :"
-  dc logs --no-color --tail 60 oxibill 2>&1 || true
-  die "Démarrage échoué. Consultez : cd $OXIBILL_DIR && docker compose logs oxibill"
+  dc logs --no-color --tail 80 oxibill >&2 || true
+  die "Démarrage échoué. Journal complet : cd $OXIBILL_DIR && docker compose logs oxibill"
+}
+
+pull_images() {
+  dc pull || die "Téléchargement des images impossible. Vérifiez que l'image ${OXIBILL_IMAGE}:${OXIBILL_TAG} existe et est publique (GitHub → Packages → oxibill → Package settings → Public)."
+}
+
+# Une ancienne installation supprimée sans « down -v » laisse sa base : le nouveau mot de passe
+# PostgreSQL ne correspondrait pas et Oxibill planterait en boucle.
+check_leftover_volumes() {
+  local -a vols
+  mapfile -t vols < <(docker volume ls -q --filter label=com.docker.compose.project=oxibill 2>/dev/null || true)
+  ((${#vols[@]})) || return 0
+  warn "Des volumes Docker d'une ancienne installation d'Oxibill existent : ${vols[*]}"
+  warn "Le nouveau mot de passe PostgreSQL ne correspondrait pas à l'ancienne base."
+  if [[ ${OXIBILL_PURGE:-0} == 1 ]] || confirm_danger "Supprimer ces anciennes données (base, fichiers, certificats) ? IRRÉVERSIBLE"; then
+    local -a ctrs
+    mapfile -t ctrs < <(docker ps -aq --filter label=com.docker.compose.project=oxibill 2>/dev/null || true)
+    ((${#ctrs[@]} == 0)) || docker rm -f "${ctrs[@]}" >/dev/null
+    docker volume rm "${vols[@]}" >/dev/null
+    ok "Anciennes données supprimées."
+  else
+    die "Abandon. Restaurez l'ancien fichier $OXIBILL_DIR/.env puis choisissez « Mettre à jour », ou relancez avec OXIBILL_PURGE=1."
+  fi
+}
+
+create_admin() { # create_admin EMAIL MOT_DE_PASSE
+  printf '%s\n' "$2" | dc exec -T oxibill oxibill create-admin "$1" - >/dev/null \
+    || die "Création de l'administrateur impossible. Réessayez : cd $OXIBILL_DIR && docker compose exec oxibill oxibill create-admin EMAIL MOT_DE_PASSE"
+  ok "Administrateur $1 créé"
+}
+
+# Après une installation interrompue (ex. échec au démarrage), « Mettre à jour » termine le travail.
+ensure_admin() {
+  local n
+  n=$(dc exec -T postgres psql -tAq -U oxibill -d oxibill -c "SELECT count(*) FROM users WHERE role = 'admin'" 2>/dev/null || true)
+  n=${n//[^0-9]/}
+  [[ $n == 0 ]] || return 0
+  warn "Aucun compte administrateur : l'installation précédente n'était sans doute pas terminée."
+  ADMIN_EMAIL="${OXIBILL_ADMIN_EMAIL:-}"; ADMIN_PASSWORD="${OXIBILL_ADMIN_PASSWORD:-}"
+  if [[ -z $ADMIN_EMAIL || -z $ADMIN_PASSWORD ]] && ! has_tty; then
+    warn "Créez-le : cd $OXIBILL_DIR && docker compose exec oxibill oxibill create-admin EMAIL MOT_DE_PASSE"
+    return 0
+  fi
+  ask ADMIN_EMAIL "E-mail du compte administrateur" "$(env_get ACME_EMAIL)"
+  [[ $ADMIN_EMAIL == *@*.* ]] || die "E-mail administrateur invalide."
+  ask_secret ADMIN_PASSWORD "Mot de passe administrateur (10 caractères min.)"
+  ((${#ADMIN_PASSWORD} >= 10)) || die "Mot de passe administrateur trop court (10 caractères minimum)."
+  create_admin "$ADMIN_EMAIL" "$ADMIN_PASSWORD"
+  set_site_url "$(env_get APP_URL)"
 }
 
 # ----------------------------------------------------------------- actions
@@ -367,10 +508,11 @@ do_install() {
   check_root; check_os
   if [[ -f $OXIBILL_DIR/.env ]]; then
     warn "Une installation existe déjà dans $OXIBILL_DIR."
-    confirm "Utiliser plutôt « Mettre à jour » ? (Non = abandon)" && { do_update; return; }
-    exit 1
+    if confirm "Lancer plutôt « Mettre à jour » (termine aussi une installation interrompue) ?"; then do_update; return; fi
+    die "Abandon. (OXIBILL_ACTION=update pour mettre à jour ; désinstallez avec OXIBILL_PURGE=1 pour repartir de zéro.)"
   fi
   install_docker
+  check_leftover_volumes
 
   echo; info "${C_BOLD}Configuration${C_RESET}"
   ask_domain
@@ -383,18 +525,18 @@ do_install() {
 
   APP_KEY=$(rand 64); PG_PASSWORD=$(rand 32)
   mkdir -p "$OXIBILL_DIR/backups"
+  chmod 700 "$OXIBILL_DIR/backups"
   write_env; write_compose; write_caddyfile
   ok "Fichiers écrits dans $OXIBILL_DIR"
 
   info "Téléchargement des images…"
-  dc pull
+  pull_images
   info "Démarrage des conteneurs…"
   dc up -d
   wait_healthy
 
   info "Création du compte administrateur…"
-  dc exec -T oxibill oxibill create-admin "$ADMIN_EMAIL" "$ADMIN_PASSWORD" >/dev/null
-  ok "Administrateur $ADMIN_EMAIL créé"
+  create_admin "$ADMIN_EMAIL" "$ADMIN_PASSWORD"
   set_site_url "$SITE_URL"
 
   echo
@@ -416,18 +558,27 @@ do_update() {
   check_root
   [[ -f $OXIBILL_DIR/.env ]] || die "Aucune installation trouvée dans $OXIBILL_DIR."
   command -v docker >/dev/null || die "Docker est absent."
-  # Mise à niveau de l'ancien .env si besoin, puis régénération du compose.
-  grep -q '^OXIBILL_REPO=' "$OXIBILL_DIR/.env" || echo "OXIBILL_REPO=${OXIBILL_REPO,,}" >>"$OXIBILL_DIR/.env"
-  grep -q '^OXIBILL_TAG=' "$OXIBILL_DIR/.env" || echo "OXIBILL_TAG=${OXIBILL_TAG}" >>"$OXIBILL_DIR/.env"
-  if [[ -n ${OXIBILL_TAG_OVERRIDE:-} ]]; then sed -i "s/^OXIBILL_TAG=.*/OXIBILL_TAG=${OXIBILL_TAG_OVERRIDE}/" "$OXIBILL_DIR/.env"; fi
-  info "Sauvegarde préalable de la base…"
-  do_backup quiet
+  docker compose version >/dev/null 2>&1 || die "Le plugin « docker compose » est absent."
+  # Mise à niveau de l'ancien .env si besoin ; OXIBILL_REPO / OXIBILL_TAG fournis => remplacent le .env.
+  [[ -n $(env_get OXIBILL_REPO) && -z $USER_REPO ]] || env_set OXIBILL_REPO "${OXIBILL_REPO,,}"
+  [[ -n $(env_get OXIBILL_TAG) && -z $USER_TAG ]] || env_set OXIBILL_TAG "$OXIBILL_TAG"
+  if [[ -n ${OXIBILL_TAG_OVERRIDE:-} ]]; then env_set OXIBILL_TAG "$OXIBILL_TAG_OVERRIDE"; OXIBILL_TAG=$OXIBILL_TAG_OVERRIDE; fi
+  if [[ ${OXIBILL_SKIP_BACKUP:-0} == 1 ]]; then
+    warn "Sauvegarde préalable ignorée (OXIBILL_SKIP_BACKUP=1)."
+  else
+    info "Sauvegarde préalable de la base…"
+    do_backup quiet || die "Sauvegarde préalable impossible : mise à jour annulée (OXIBILL_SKIP_BACKUP=1 pour passer outre)."
+  fi
   DOMAIN=$(env_get OXIBILL_DOMAIN)
   write_compose
-  info "Téléchargement de la nouvelle version…"
-  dc pull
+  if [[ ! -f $OXIBILL_DIR/Caddyfile ]]; then
+    LE_EMAIL=$(env_get ACME_EMAIL); write_caddyfile
+  fi
+  info "Téléchargement de la nouvelle version ($(env_get OXIBILL_REPO):$(env_get OXIBILL_TAG))…"
+  pull_images
   dc up -d --remove-orphans
   wait_healthy
+  ensure_admin
   docker image prune -f >/dev/null 2>&1 || true
   ok "Mise à jour terminée ($(env_get OXIBILL_REPO):$(env_get OXIBILL_TAG))."
 }
@@ -467,39 +618,75 @@ do_domain() {
   return 0
 }
 
+# Garde les 14 fichiers les plus récents d'un motif (noms horodatés => ordre du glob = ordre chronologique).
+prune_backups() { # prune_backups MOTIF
+  local -a all
+  local i
+  shopt -s nullglob
+  # shellcheck disable=SC2206
+  all=($1)
+  shopt -u nullglob
+  for ((i = 0; i < ${#all[@]} - 14; i++)); do rm -f -- "${all[i]}"; done
+}
+
+# Retourne 1 (sans quitter) en cas d'échec : l'appelant décide.
 do_backup() {
   check_root
   [[ -f $OXIBILL_DIR/.env ]] || die "Aucune installation trouvée dans $OXIBILL_DIR."
-  mkdir -p "$OXIBILL_DIR/backups"
-  local file
-  file="$OXIBILL_DIR/backups/oxibill-$(date +%Y%m%d-%H%M%S).sql.gz"
-  dc exec -T postgres pg_dump -U oxibill -d oxibill --no-owner --clean --if-exists | gzip -9 >"$file"
-  chmod 600 "$file"
-  [[ -s $file ]] || die "La sauvegarde est vide : vérifiez que PostgreSQL tourne."
-  # Conserve les 14 dernières sauvegardes.
-  ls -1t "$OXIBILL_DIR"/backups/oxibill-*.sql.gz 2>/dev/null | tail -n +15 | xargs -r rm -f
-  ok "Sauvegarde : $file ($(du -h "$file" | cut -f1))"
-  [[ ${1:-} == quiet ]] || info "Restauration : gunzip -c $file | docker compose exec -T postgres psql -U oxibill -d oxibill"
+  mkdir -p "$OXIBILL_DIR/backups"; chmod 700 "$OXIBILL_DIR/backups"
+  ensure_postgres || { warn "PostgreSQL ne répond pas : sauvegarde impossible."; return 1; }
+  local stamp file files running
+  stamp=$(date +%Y%m%d-%H%M%S)
+  file="$OXIBILL_DIR/backups/oxibill-$stamp.sql.gz"
+  files="$OXIBILL_DIR/backups/oxibill-files-$stamp.tar.gz"
+  if ! (umask 077; dc exec -T postgres pg_dump -U oxibill -d oxibill --no-owner --clean --if-exists | gzip -9 >"$file"); then
+    rm -f -- "$file"
+    warn "Échec de pg_dump : sauvegarde impossible."
+    return 1
+  fi
+  ok "Sauvegarde de la base : $file ($(du -h "$file" | cut -f1))"
+  # Fichiers envoyés (logos…) et templates personnalisés, si Oxibill tourne.
+  running=$(dc ps -q --status running oxibill 2>/dev/null || true)
+  if [[ -n $running ]] && (umask 077; dc exec -T oxibill tar -czf - -C /app uploads themes/_overrides >"$files" 2>/dev/null); then
+    ok "Sauvegarde des fichiers : $files ($(du -h "$files" | cut -f1))"
+  else
+    rm -f -- "$files"; files=""
+  fi
+  prune_backups "$OXIBILL_DIR/backups/oxibill-[0-9]*.sql.gz"
+  prune_backups "$OXIBILL_DIR/backups/oxibill-files-[0-9]*.tar.gz"
+  if [[ ${1:-} != quiet ]]; then
+    info "Restauration de la base : cd $OXIBILL_DIR && gunzip -c $file | docker compose exec -T postgres psql -U oxibill -d oxibill"
+    [[ -z $files ]] || info "Restauration des fichiers : cd $OXIBILL_DIR && docker compose exec -T oxibill tar -xzf - -C /app < $files"
+    info "Conservez aussi $OXIBILL_DIR/.env (APP_KEY) en lieu sûr."
+  fi
+  return 0
 }
 
 do_uninstall() {
   check_root
   [[ -d $OXIBILL_DIR ]] || die "Aucune installation trouvée dans $OXIBILL_DIR."
   warn "Cette action arrête et supprime Oxibill."
-  confirm "Confirmer la désinstallation ?" || exit 1
+  confirm "Confirmer la désinstallation ?" || die "Abandon (OXIBILL_YES=1 pour confirmer en mode non interactif)."
+  # La suppression des données n'est JAMAIS déduite de OXIBILL_YES : OXIBILL_PURGE=1 ou réponse explicite.
   local purge=${OXIBILL_PURGE:-}
   if [[ -z $purge ]]; then
-    if confirm "Supprimer AUSSI les données (base, fichiers envoyés, certificats) ? IRRÉVERSIBLE"; then purge=1; else purge=0; fi
+    if confirm_danger "Supprimer AUSSI les données (base, fichiers envoyés, certificats) ? IRRÉVERSIBLE"; then purge=1; else purge=0; fi
   fi
   if [[ $purge == 1 ]]; then
-    do_backup quiet || warn "Sauvegarde finale impossible."
+    if [[ -f $OXIBILL_DIR/.env ]]; then do_backup quiet || warn "Sauvegarde finale impossible."; fi
     dc down -v --remove-orphans || true
-    local keep="/root/oxibill-backups-$(date +%Y%m%d-%H%M%S)"
-    if compgen -G "$OXIBILL_DIR/backups/*.sql.gz" >/dev/null; then
-      mkdir -p "$keep"; cp "$OXIBILL_DIR"/backups/*.sql.gz "$OXIBILL_DIR/.env" "$keep/" 2>/dev/null || true
+    # Si le compose manquait, on retire quand même les volumes du projet.
+    local -a vols
+    mapfile -t vols < <(docker volume ls -q --filter label=com.docker.compose.project=oxibill 2>/dev/null || true)
+    ((${#vols[@]} == 0)) || docker volume rm "${vols[@]}" >/dev/null 2>&1 || true
+    local keep
+    keep="/root/oxibill-backups-$(date +%Y%m%d-%H%M%S)"
+    if compgen -G "$OXIBILL_DIR/backups/oxibill-*" >/dev/null || [[ -f $OXIBILL_DIR/.env ]]; then
+      (umask 077; mkdir -p "$keep")
+      cp -- "$OXIBILL_DIR"/backups/oxibill-* "$OXIBILL_DIR/.env" "$keep/" 2>/dev/null || true
       info "Sauvegardes et .env conservés dans $keep"
     fi
-    rm -rf "$OXIBILL_DIR"
+    rm -rf -- "$OXIBILL_DIR"
     ok "Oxibill et ses données ont été supprimés."
   else
     dc down --remove-orphans || true
@@ -508,10 +695,11 @@ do_uninstall() {
 }
 
 menu() {
+  has_tty || die "Aucun terminal disponible : précisez OXIBILL_ACTION=install | update | domain | backup | uninstall."
   echo "  1) Installer"
   echo "  2) Mettre à jour"
   echo "  3) Configurer le nom de domaine (ajouter / changer / retirer)"
-  echo "  4) Sauvegarder la base"
+  echo "  4) Sauvegarder la base et les fichiers"
   echo "  5) Désinstaller"
   echo "  0) Quitter"
   local choice=""
@@ -520,7 +708,7 @@ menu() {
     1) do_install ;;
     2) do_update ;;
     3) do_domain ;;
-    4) do_backup ;;
+    4) do_backup || die "Sauvegarde échouée." ;;
     5) do_uninstall ;;
     0) exit 0 ;;
     *) die "Choix invalide." ;;
@@ -533,7 +721,7 @@ main() {
     install) do_install ;;
     update) do_update ;;
     domain) do_domain ;;
-    backup) do_backup ;;
+    backup) do_backup || die "Sauvegarde échouée." ;;
     uninstall) do_uninstall ;;
     "") menu ;;
     *) die "Action inconnue : ${OXIBILL_ACTION:-$1} (install | update | domain | backup | uninstall)" ;;
@@ -542,4 +730,5 @@ main() {
 
 # Le script peut servir de source pour récupérer d'autres fichiers du dépôt si besoin.
 export RAW_URL
-main "$@"
+# OXIBILL_NO_MAIN=1 : charge les fonctions sans rien exécuter (tests).
+[[ ${OXIBILL_NO_MAIN:-0} == 1 ]] || main "$@"

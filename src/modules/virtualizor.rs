@@ -64,7 +64,7 @@ impl Virtualizor {
         let resp = req
             .send()
             .await
-            .map_err(|e| anyhow::anyhow!("Virtualizor injoignable ({act}) : {e}"))?;
+            .map_err(|e| anyhow::anyhow!("Virtualizor injoignable ({act}) : {}", e.without_url()))?; // l URL contient la clé API
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         if !status.is_success() {

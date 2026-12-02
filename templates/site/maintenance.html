@@ -1,0 +1,20 @@
+{% extends "layouts/base.html" %}
+{% block title %}Maintenance en cours{% endblock title %}
+{% block body_class %}site maintenance{% endblock body_class %}
+{% block body %}
+<main id="main-content" class="container section" style="min-height:80vh;display:flex;align-items:center;justify-content:center">
+  <div class="card" style="max-width:560px;text-align:center">
+    {% if theme.logo_url %}<p><img src="{{ theme.logo_url }}" alt="{{ site.site_name }}" style="max-height:48px"></p>{% endif %}
+    <h1>Maintenance en cours</h1>
+    <p class="muted">{{ site.site_name | default(value="Notre site") }} est momentanément indisponible pour une opération de maintenance. Merci de réessayer dans quelques minutes.</p>
+    {% if site.maintenance_message %}<p>{{ site.maintenance_message }}</p>{% endif %}
+    {% if impersonating %}
+      <form method="post" action="/admin/return" class="mt-2"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-warning btn-sm">Revenir à l'administration</button></form>
+    {% elif user %}
+      <form method="post" action="/logout" class="mt-2"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-ghost btn-sm">Déconnexion</button></form>
+    {% else %}
+      <p class="small muted mt-2"><a href="/login">Accès administrateur</a></p>
+    {% endif %}
+  </div>
+</main>
+{% endblock body %}

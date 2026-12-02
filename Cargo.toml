@@ -9,7 +9,7 @@ license = "AGPL-3.0"
 axum = { version = "0.8", features = ["ws", "multipart", "macros"] }
 axum-extra = { version = "0.10", features = ["cookie", "typed-header"] }
 tower = "0.5"
-tower-http = { version = "0.6", features = ["fs", "trace", "compression-gzip", "limit"] }
+tower-http = { version = "0.6", features = ["fs", "trace", "compression-gzip", "limit", "set-header"] }
 tokio = { version = "1", features = ["full"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "chrono", "uuid", "rust_decimal", "json", "migrate", "macros"] }
 tera = "1"

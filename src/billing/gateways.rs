@@ -73,7 +73,8 @@ pub async fn stripe_checkout(state: &AppState, inv: &Invoice, amount: Decimal, e
     let key = cfg_str(&cfg, "secret_key").ok_or_else(|| anyhow::anyhow!("Stripe n'est pas configuré."))?;
     let site = crate::settings::general_str(&state.db, "site_name", "Oxibill").await;
     let url = format!("{}/client/invoices/{}", state.cfg.app_url, inv.id);
-    let cents = calc::to_cents(amount);
+    // Unité mineure de la devise (JPY : unités, KWD : millièmes, ISK/UGX : centièmes entiers…).
+    let cents = calc::to_minor(amount, &inv.currency);
     if cents <= 0 {
         anyhow::bail!("Montant à payer nul.");
     }

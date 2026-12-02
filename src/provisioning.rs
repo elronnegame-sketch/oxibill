@@ -174,8 +174,10 @@ fn ssh_keys(svc: &Service) -> Vec<String> {
 
 /// Hostname par défaut : `srv{id}.<domaine de site_url>`.
 async fn default_hostname(state: &AppState, svc: &Service) -> String {
-    if !svc.hostname.trim().is_empty() {
-        return svc.hostname.trim().to_string();
+    // Le nom d'hôte vient du panier (saisie client) : on ne transmet aux panels qu'un FQDN valide.
+    let h = svc.hostname.trim().trim_end_matches('.').to_ascii_lowercase();
+    if valid_fqdn(&h) {
+        return h;
     }
     let site_url = settings::general_str(&state.db, "site_url", &state.cfg.app_url).await;
     let domain = reqwest::Url::parse(&site_url)
@@ -185,6 +187,19 @@ async fn default_hostname(state: &AppState, svc: &Service) -> String {
         .unwrap_or_else(|| "localdomain".to_string());
     let domain = domain.strip_prefix("www.").unwrap_or(&domain).to_string();
     format!("srv{}.{}", svc.id, domain)
+}
+
+/// Nom d'hôte acceptable (labels alphanumériques/tirets, 253 caractères max).
+fn valid_fqdn(h: &str) -> bool {
+    !h.is_empty()
+        && h.len() <= 253
+        && h.split('.').all(|l| {
+            !l.is_empty()
+                && l.len() <= 63
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        })
 }
 
 /// Pools IPv4/IPv6 effectifs : celui des adresses déjà attribuées, sinon celui du produit,
@@ -261,7 +276,8 @@ fn service_name(svc: &Service, product: Option<&Product>) -> String {
 /// L'erreur indique-t-elle que la ressource n'existe plus côté panel ?
 fn is_not_found(e: &anyhow::Error) -> bool {
     let m = format!("{e:#}").to_lowercase();
-    ["introuvable", "not found", "404", "does not exist", "n'existe pas", "no such", "not exist"]
+    // « 404 » seul est trop large (une IP ou un port peut le contenir) : on exige « http 404 ».
+    ["introuvable", "not found", "http 404", "does not exist", "n'existe pas", "no such", "not exist"]
         .iter()
         .any(|k| m.contains(k))
 }
@@ -406,7 +422,7 @@ async fn provision_remote(
     // --- identité ---
     let password = crypto::random_password(16);
     let hostname = default_hostname(state, svc).await;
-    if svc.hostname.trim().is_empty() {
+    if svc.hostname.trim() != hostname {
         sqlx::query("UPDATE services SET hostname=$2 WHERE id=$1").bind(svc.id).bind(&hostname).execute(&state.db).await?;
     }
     let mut service = get_service(state, svc.id).await?;
@@ -514,12 +530,18 @@ pub async fn suspend(state: &AppState, service_id: i64, reason: &str) -> anyhow:
                 }
                 return Ok(());
             }
-            _ => {}
+            "active" => {}
+            // pending / provisioning / failed : rien n'existe côté panel ; « suspendre » puis « réactiver »
+            // un tel service le ferait passer `active` sans jamais avoir été créé.
+            other => bail!("Seul un service actif peut être suspendu (statut actuel : {other})"),
         }
         let product = get_product(state, &svc).await.ok();
         if has_remote(&svc) && !product.as_ref().is_some_and(is_manual) {
             let (_, module) = module_for(state, &svc).await?;
-            if let Err(e) = module.suspend(&svc).await {
+            // Le module transmet le motif au panel : on lui passe le motif de cette suspension.
+            let mut svc_for_module = svc.clone();
+            svc_for_module.suspend_reason = reason.to_string();
+            if let Err(e) = module.suspend(&svc_for_module).await {
                 let msg = short_err(&e);
                 sqlx::query("UPDATE services SET last_error=$2, updated_at=now() WHERE id=$1")
                     .bind(service_id)
@@ -701,6 +723,17 @@ pub async fn event(state: &AppState, service_id: i64, user_id: Option<i64>, acti
 /// Réinstalle le service (nouveau template optionnel, nouveau mot de passe généré, mêmes IP).
 /// Retourne le nouveau mot de passe en clair (déjà stocké chiffré dans credentials).
 pub async fn reinstall(state: &AppState, service_id: i64, template_id: Option<i64>, by_user: Option<i64>) -> anyhow::Result<String> {
+    reinstall_as(state, service_id, template_id, by_user, false).await
+}
+
+/// Variante de `reinstall` : `allow_hidden` autorise un modèle masqué (réservé à l'administration).
+pub async fn reinstall_as(
+    state: &AppState,
+    service_id: i64,
+    template_id: Option<i64>,
+    by_user: Option<i64>,
+    allow_hidden: bool,
+) -> anyhow::Result<String> {
     with_lock(state, service_id, async {
         let (module, mut ctx) = load(state, service_id).await?;
         if ctx.service.status != "active" {
@@ -711,9 +744,10 @@ pub async fn reinstall(state: &AppState, service_id: i64, template_id: Option<i6
         }
         if let Some(tid) = template_id {
             let server_id = ctx.service.server_id.unwrap_or_default();
-            let t = sqlx::query_as::<_, OsTemplate>("SELECT * FROM os_templates WHERE id=$1 AND server_id=$2 AND visible")
+            let t = sqlx::query_as::<_, OsTemplate>("SELECT * FROM os_templates WHERE id=$1 AND server_id=$2 AND (visible OR $3)")
                 .bind(tid)
                 .bind(server_id)
+                .bind(allow_hidden)
                 .fetch_optional(&state.db)
                 .await?
                 .ok_or_else(|| anyhow!("Modèle d'OS invalide pour ce service"))?;
@@ -750,6 +784,9 @@ pub async fn reinstall(state: &AppState, service_id: i64, template_id: Option<i6
 pub async fn change_package(state: &AppState, service_id: i64) -> anyhow::Result<()> {
     with_lock(state, service_id, async {
         let svc = get_service(state, service_id).await?;
+        if !matches!(svc.status.as_str(), "active" | "suspended") {
+            bail!("Seul un service actif ou suspendu peut changer d'offre (statut actuel : {})", svc.status);
+        }
         let product = get_product(state, &svc).await?;
         if is_manual(&product) || !has_remote(&svc) {
             event(state, service_id, None, "change_package", &format!("Offre modifiée : {}", product.name)).await;
@@ -790,5 +827,18 @@ mod tests {
         assert!(is_not_found(&anyhow!("Proxmox: 404 Not Found")));
         assert!(is_not_found(&anyhow!("VPS introuvable")));
         assert!(!is_not_found(&anyhow!("connexion refusée")));
+        assert!(is_not_found(&anyhow!("Pterodactyl : échec (HTTP 404) : x")));
+        assert!(!is_not_found(&anyhow!("HTTP 500 : bridge 10.0.40.4 indisponible")));
+    }
+
+    #[test]
+    fn hostname_client_valide() {
+        assert!(valid_fqdn("srv1.example.com"));
+        assert!(valid_fqdn("vps"));
+        assert!(!valid_fqdn("a b.example.com"));
+        assert!(!valid_fqdn("x;rm -rf.example.com"));
+        assert!(!valid_fqdn("-a.example.com"));
+        assert!(!valid_fqdn("a..b"));
+        assert!(!valid_fqdn(&"a".repeat(64)));
     }
 }
