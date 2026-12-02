@@ -1,5 +1,12 @@
 name: Image Docker
 
+# Construit ghcr.io/<owner>/<repo> pour amd64 et arm64.
+# Chaque architecture est compilée sur un runner NATIF (pas d'émulation QEMU : ~10 min au lieu de 30+),
+# puis les deux images sont réunies dans un manifeste multi-arch.
+#   Tags : latest (branche par défaut), sha-xxxxxxx, et 1.2.3 / 1.2 pour un tag git v1.2.3.
+# Dépôt privé sans runners arm64 ? Créez la variable de dépôt ARM64_RUNNER=ubuntu-latest :
+# l'arm64 sera alors compilé sous QEMU (plus lent, mais fonctionne partout).
+
 on:
   push:
     branches: [main]
@@ -10,13 +17,36 @@ permissions:
   contents: read
   packages: write
 
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  # Les noms d'image GHCR doivent être en minuscules.
+  IMAGE: ghcr.io/${{ github.repository }}
+
 jobs:
   build:
-    name: Build & push (amd64 + arm64)
-    runs-on: ubuntu-latest
+    name: Build ${{ matrix.platform }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            arch: arm64
+            runner: arm64
+    runs-on: ${{ matrix.runner == 'arm64' && (vars.ARM64_RUNNER || 'ubuntu-24.04-arm') || matrix.runner }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
+      - name: Nom d'image en minuscules
+        run: echo "IMAGE=${IMAGE,,}" >>"$GITHUB_ENV"
+
+      # Inutile sur un runner natif ; indispensable si ARM64_RUNNER pointe vers un runner x86.
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
 
@@ -27,24 +57,78 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Tags et labels
+      - name: Labels
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ${{ env.IMAGE }}
+
+      - name: Build & push par digest
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          # Cache séparé par architecture, mode=max : la couche des dépendances Rust est réutilisée.
+          cache-from: type=gha,scope=oxibill-${{ matrix.arch }}
+          cache-to: type=gha,scope=oxibill-${{ matrix.arch }},mode=max
+
+      - name: Exporter le digest
+        run: |
+          mkdir -p /tmp/digests
+          digest="${{ steps.build.outputs.digest }}"
+          touch "/tmp/digests/${digest#sha256:}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    name: Manifeste multi-arch + tags
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Nom d'image en minuscules
+        run: echo "IMAGE=${IMAGE,,}" >>"$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: /tmp/digests
+          pattern: digest-*
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Connexion à GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha,format=short
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
 
-      - name: Build & push
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - name: Créer et pousser le manifeste
+        working-directory: /tmp/digests
+        run: |
+          mapfile -t tags < <(jq -r '.tags[] | "-t", .' <<<"$DOCKER_METADATA_OUTPUT_JSON")
+          refs=()
+          for d in *; do refs+=("${IMAGE}@sha256:${d}"); done
+          docker buildx imagetools create "${tags[@]}" "${refs[@]}"
+
+      - name: Vérifier
+        run: docker buildx imagetools inspect "${IMAGE}:${{ steps.meta.outputs.version }}"

@@ -38,3 +38,14 @@ jobs:
         run: cargo check --locked --all-targets
       - name: cargo test
         run: cargo test --locked
+
+  shell:
+    name: shellcheck (install.sh, scripts)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: bash -n + shellcheck
+        run: |
+          bash -n install.sh
+          shellcheck --version
+          shellcheck install.sh scripts/*.sh
