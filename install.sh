@@ -10,13 +10,19 @@
 #    OXIBILL_LE_EMAIL=admin@example.com OXIBILL_ADMIN_EMAIL=admin@example.com \
 #    OXIBILL_ADMIN_PASSWORD='MotDePasseSolide' bash install.sh
 #
+#  Sans nom de domaine (site sur http://IP-du-serveur, domaine ajoutable plus tard) :
+#    OXIBILL_ACTION=install OXIBILL_NO_DOMAIN=1 OXIBILL_ADMIN_EMAIL=admin@example.com \
+#    OXIBILL_ADMIN_PASSWORD='MotDePasseSolide' bash install.sh
+#
 #  Variables reconnues :
 #    OXIBILL_REPO            dépôt GitHub « owner/nom » (image ghcr.io/<repo>, URL raw)
 #    OXIBILL_TAG             tag de l'image (défaut : latest)
 #    OXIBILL_DIR             dossier d'installation (défaut : /opt/oxibill)
-#    OXIBILL_ACTION          install | update | backup | uninstall (=> pas de menu)
-#    OXIBILL_DOMAIN          domaine public (ex : billing.example.com)
-#    OXIBILL_LE_EMAIL        e-mail Let's Encrypt
+#    OXIBILL_ACTION          install | update | domain | backup | uninstall (=> pas de menu)
+#    OXIBILL_DOMAIN          domaine public (ex : billing.example.com) — facultatif
+#    OXIBILL_NO_DOMAIN=1     installer sans domaine : site en HTTP sur l'IP du serveur
+#    OXIBILL_PUBLIC_IP       IP publique à utiliser sans domaine (défaut : détectée)
+#    OXIBILL_LE_EMAIL        e-mail Let's Encrypt (seulement avec un domaine)
 #    OXIBILL_ADMIN_EMAIL     e-mail du premier administrateur
 #    OXIBILL_ADMIN_PASSWORD  mot de passe du premier administrateur (10 caractères min.)
 #    OXIBILL_PURGE=1         désinstallation : supprime aussi les données (base, fichiers)
@@ -110,19 +116,19 @@ check_os() {
   esac
 }
 
-check_ports() {
+check_ports() { # check_ports PORT...
   [[ ${OXIBILL_SKIP_PORT_CHECK:-0} == 1 ]] && return
   command -v ss >/dev/null || apt-get install -y -qq iproute2 >/dev/null
   local busy=()
-  for p in 80 443; do
+  for p in "$@"; do
     if ss -H -ltn "sport = :$p" 2>/dev/null | grep -q .; then busy+=("$p"); fi
   done
   if ((${#busy[@]})); then
     # Ports déjà pris par notre propre Caddy : c'est une réinstallation, pas un conflit.
     if docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^oxibill-caddy'; then return; fi
-    die "Port(s) ${busy[*]} déjà utilisé(s) (Apache, Nginx… ?). Libérez-les : Caddy doit obtenir le certificat HTTPS."
+    die "Port(s) ${busy[*]} déjà utilisé(s) (Apache, Nginx… ?). Libérez-les : Caddy doit pouvoir les écouter."
   fi
-  ok "Ports 80 et 443 libres"
+  ok "Port(s) $* libre(s)"
 }
 
 install_docker() {
@@ -191,8 +197,7 @@ services:
       - oxibill
     ports:
       - "80:80"
-      - "443:443"
-      - "443:443/udp"
+__HTTPS_PORTS__
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -209,9 +214,38 @@ volumes:
 networks:
   internal:
 EOF
+  # Ports 443 uniquement quand un domaine est configuré (HTTPS automatique).
+  if [[ -n ${DOMAIN:-} ]]; then
+    sed -i 's|^__HTTPS_PORTS__$|      - "443:443"\n      - "443:443/udp"|' "$OXIBILL_DIR/docker-compose.yml"
+  else
+    sed -i '/^__HTTPS_PORTS__$/d' "$OXIBILL_DIR/docker-compose.yml"
+  fi
 }
 
 write_caddyfile() {
+  if [[ -z ${DOMAIN:-} ]]; then
+    # Sans domaine : HTTP simple sur le port 80, toutes adresses (accès par http://IP).
+    cat >"$OXIBILL_DIR/Caddyfile" <<EOF
+# Généré par install.sh — mode sans domaine (HTTP sur l'IP du serveur).
+# Pour passer en HTTPS avec un domaine : relancez install.sh et choisissez « Configurer le nom de domaine ».
+{
+	auto_https off
+}
+
+:80 {
+	encode zstd gzip
+	@static path /static/*
+	header @static Cache-Control "public, max-age=604800"
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	reverse_proxy oxibill:8080
+}
+EOF
+    return
+  fi
   cat >"$OXIBILL_DIR/Caddyfile" <<EOF
 # Généré par install.sh
 {
@@ -240,8 +274,9 @@ write_env() {
 OXIBILL_REPO=${OXIBILL_REPO,,}
 OXIBILL_TAG=${OXIBILL_TAG}
 OXIBILL_DOMAIN=${DOMAIN}
-ACME_EMAIL=${LE_EMAIL}
-APP_URL=https://${DOMAIN}
+ACME_EMAIL=${LE_EMAIL:-}
+PUBLIC_IP=${PUBLIC_IP:-}
+APP_URL=${SITE_URL}
 APP_KEY=${APP_KEY}
 POSTGRES_PASSWORD=${PG_PASSWORD}
 RUST_LOG=oxibill=info,tower_http=warn,sqlx=warn
@@ -250,6 +285,63 @@ EOF
 }
 
 env_get() { grep -E "^$1=" "$OXIBILL_DIR/.env" 2>/dev/null | tail -n1 | cut -d= -f2-; }
+env_set() { # env_set CLÉ VALEUR (ajoute ou remplace)
+  if grep -qE "^$1=" "$OXIBILL_DIR/.env"; then
+    local tmp; tmp=$(mktemp); awk -v k="$1" -v v="$2" 'BEGIN{FS=OFS="="} $1==k{print k"="v; next} {print}' "$OXIBILL_DIR/.env" >"$tmp"
+    cat "$tmp" >"$OXIBILL_DIR/.env"; rm -f "$tmp"
+  else echo "$1=$2" >>"$OXIBILL_DIR/.env"; fi
+}
+
+detect_ip() {
+  local ip
+  ip=$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || true)
+  [[ -n $ip ]] || ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+  printf '%s' "$ip"
+}
+
+# Demande le domaine (facultatif). Remplit DOMAIN, LE_EMAIL, PUBLIC_IP, SITE_URL.
+ask_domain() {
+  DOMAIN="${OXIBILL_DOMAIN:-}"; LE_EMAIL="${OXIBILL_LE_EMAIL:-}"; PUBLIC_IP="${OXIBILL_PUBLIC_IP:-}"
+  if [[ -z $DOMAIN && ${OXIBILL_NO_DOMAIN:-0} != 1 ]]; then
+    if has_tty; then
+      info "Pas encore de nom de domaine ? Laissez vide : le site sera accessible sur http://IP-du-serveur"
+      info "et vous pourrez ajouter un domaine plus tard (menu « Configurer le nom de domaine »)."
+      read -r -p "Nom de domaine (ex : billing.example.com, vide = aucun) : " DOMAIN <"$TTY"
+    else
+      die "Indiquez OXIBILL_DOMAIN, ou OXIBILL_NO_DOMAIN=1 pour installer sans domaine."
+    fi
+  fi
+  DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}"; DOMAIN="${DOMAIN,,}"
+  if [[ -z $DOMAIN ]]; then
+    [[ -n $PUBLIC_IP ]] || PUBLIC_IP=$(detect_ip)
+    ask PUBLIC_IP "Adresse IP publique du serveur" "$PUBLIC_IP"
+    [[ $PUBLIC_IP =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "Adresse IP invalide : $PUBLIC_IP"
+    LE_EMAIL=""
+    SITE_URL="http://${PUBLIC_IP}"
+    warn "Sans domaine, le site est en HTTP (non chiffré) : à réserver aux tests ou à un réseau de confiance."
+    warn "Les paiements Stripe/PayPal exigent en pratique un domaine en HTTPS."
+    return
+  fi
+  [[ $DOMAIN =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]] || die "Domaine invalide : $DOMAIN"
+  ask LE_EMAIL "E-mail pour Let's Encrypt (certificat HTTPS)"
+  [[ $LE_EMAIL == *@*.* ]] || die "E-mail Let's Encrypt invalide."
+  SITE_URL="https://${DOMAIN}"
+  # Vérification DNS (avertissement seulement : Caddy réessaiera).
+  local ip_pub ip_dns
+  ip_pub=$(detect_ip)
+  ip_dns=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk 'NR==1{print $1}' || true)
+  if [[ -n $ip_pub && $ip_dns != "$ip_pub" ]]; then
+    warn "Le domaine $DOMAIN pointe vers « ${ip_dns:-aucune IP} » mais ce serveur est $ip_pub : le certificat HTTPS échouera tant que le DNS n'est pas à jour."
+    confirm "Continuer ?" || exit 1
+  fi
+}
+
+# Reporte l'URL publique dans les réglages en base (liens des e-mails, etc.).
+set_site_url() {
+  dc exec -T postgres psql -q -U oxibill -d oxibill -c \
+    "UPDATE settings SET value = jsonb_set(value, '{site_url}', to_jsonb('$1'::text)) WHERE key = 'general';" >/dev/null \
+    || warn "Impossible de mettre à jour l'URL du site en base (à corriger dans Paramètres → Général)."
+}
 
 wait_healthy() {
   info "Attente du démarrage d'Oxibill (migrations, jusqu'à 3 min)…"
@@ -277,29 +369,15 @@ do_install() {
     exit 1
   fi
   install_docker
-  check_ports
 
   echo; info "${C_BOLD}Configuration${C_RESET}"
-  DOMAIN="${OXIBILL_DOMAIN:-}"; LE_EMAIL="${OXIBILL_LE_EMAIL:-}"
+  ask_domain
+  if [[ -n $DOMAIN ]]; then check_ports 80 443; else check_ports 80; fi
   ADMIN_EMAIL="${OXIBILL_ADMIN_EMAIL:-}"; ADMIN_PASSWORD="${OXIBILL_ADMIN_PASSWORD:-}"
-  ask DOMAIN "Domaine d'Oxibill (ex : billing.example.com)"
-  DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}"
-  [[ $DOMAIN =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "Domaine invalide : $DOMAIN"
-  ask LE_EMAIL "E-mail pour Let's Encrypt"
-  [[ $LE_EMAIL == *@*.* ]] || die "E-mail Let's Encrypt invalide."
-  ask ADMIN_EMAIL "E-mail du compte administrateur" "$LE_EMAIL"
+  ask ADMIN_EMAIL "E-mail du compte administrateur" "${LE_EMAIL:-}"
   [[ $ADMIN_EMAIL == *@*.* ]] || die "E-mail administrateur invalide."
   ask_secret ADMIN_PASSWORD "Mot de passe administrateur (10 caractères min.)"
   ((${#ADMIN_PASSWORD} >= 10)) || die "Mot de passe administrateur trop court (10 caractères minimum)."
-
-  # Vérification DNS (avertissement seulement : Caddy réessaiera).
-  local ip_pub ip_dns
-  ip_pub=$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || true)
-  ip_dns=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk 'NR==1{print $1}' || true)
-  if [[ -n $ip_pub && $ip_dns != "$ip_pub" ]]; then
-    warn "Le domaine $DOMAIN pointe vers « ${ip_dns:-aucune IP} » mais ce serveur est $ip_pub : le certificat HTTPS échouera tant que le DNS n'est pas à jour."
-    confirm "Continuer ?" || exit 1
-  fi
 
   APP_KEY=$(rand 64); PG_PASSWORD=$(rand 32)
   mkdir -p "$OXIBILL_DIR/backups"
@@ -315,16 +393,20 @@ do_install() {
   info "Création du compte administrateur…"
   dc exec -T oxibill oxibill create-admin "$ADMIN_EMAIL" "$ADMIN_PASSWORD" >/dev/null
   ok "Administrateur $ADMIN_EMAIL créé"
+  set_site_url "$SITE_URL"
 
   echo
   printf '%s%s════════════════════════════════════════════════════════%s\n' "$C_GREEN" "$C_BOLD" "$C_RESET"
   printf '  %sOxibill est installé !%s\n\n' "$C_BOLD" "$C_RESET"
-  printf '  Site            : https://%s\n' "$DOMAIN"
-  printf '  Administration  : https://%s/admin\n' "$DOMAIN"
+  printf '  Site            : %s\n' "$SITE_URL"
+  printf '  Administration  : %s/admin\n' "$SITE_URL"
   printf '  Administrateur  : %s\n' "$ADMIN_EMAIL"
   printf '  Dossier         : %s  (fichier .env à sauvegarder !)\n\n' "$OXIBILL_DIR"
   printf '  Prochaines étapes : Paramètres → E-mail / Paiements, puis Serveurs & panels.\n'
   printf '  Mise à jour : relancez ce script et choisissez « Mettre à jour ».\n'
+  if [[ -z $DOMAIN ]]; then
+    printf '  Domaine plus tard : relancez ce script → « Configurer le nom de domaine » (HTTPS auto).\n'
+  fi
   printf '%s%s════════════════════════════════════════════════════════%s\n' "$C_GREEN" "$C_BOLD" "$C_RESET"
 }
 
@@ -338,6 +420,7 @@ do_update() {
   if [[ -n ${OXIBILL_TAG_OVERRIDE:-} ]]; then sed -i "s/^OXIBILL_TAG=.*/OXIBILL_TAG=${OXIBILL_TAG_OVERRIDE}/" "$OXIBILL_DIR/.env"; fi
   info "Sauvegarde préalable de la base…"
   do_backup quiet
+  DOMAIN=$(env_get OXIBILL_DOMAIN)
   write_compose
   info "Téléchargement de la nouvelle version…"
   dc pull
@@ -345,6 +428,41 @@ do_update() {
   wait_healthy
   docker image prune -f >/dev/null 2>&1 || true
   ok "Mise à jour terminée ($(env_get OXIBILL_REPO):$(env_get OXIBILL_TAG))."
+}
+
+do_domain() {
+  check_root
+  [[ -f $OXIBILL_DIR/.env ]] || die "Aucune installation trouvée dans $OXIBILL_DIR. Installez d'abord Oxibill."
+  local current; current=$(env_get OXIBILL_DOMAIN)
+  info "Actuellement : $(env_get APP_URL)"
+  if [[ -z ${OXIBILL_DOMAIN:-} && ${OXIBILL_NO_DOMAIN:-0} != 1 ]] && has_tty; then
+    read -r -p "Nouveau nom de domaine (vide = accès par IP en HTTP) [${current:-aucun}] : " OXIBILL_DOMAIN <"$TTY" || true
+    if [[ -z $OXIBILL_DOMAIN ]]; then
+      if [[ -z $current ]]; then
+        OXIBILL_NO_DOMAIN=1
+      elif confirm "Retirer le domaine $current et revenir à http://IP ?"; then
+        OXIBILL_NO_DOMAIN=1
+      else
+        OXIBILL_DOMAIN=$current
+      fi
+    fi
+  fi
+  [[ -n ${OXIBILL_LE_EMAIL:-} ]] || OXIBILL_LE_EMAIL=$(env_get ACME_EMAIL)
+  [[ -n ${OXIBILL_PUBLIC_IP:-} ]] || OXIBILL_PUBLIC_IP=$(env_get PUBLIC_IP)
+  ask_domain
+  if [[ -n $DOMAIN ]]; then check_ports 80 443; fi
+  env_set OXIBILL_DOMAIN "$DOMAIN"
+  env_set ACME_EMAIL "${LE_EMAIL:-}"
+  env_set PUBLIC_IP "${PUBLIC_IP:-}"
+  env_set APP_URL "$SITE_URL"
+  write_compose; write_caddyfile
+  info "Redémarrage avec la nouvelle adresse…"
+  dc up -d --remove-orphans --force-recreate oxibill caddy
+  wait_healthy
+  set_site_url "$SITE_URL"
+  ok "Oxibill est maintenant accessible sur $SITE_URL"
+  [[ -n $DOMAIN ]] && info "Le certificat HTTPS est obtenu automatiquement (quelques secondes, si le DNS pointe bien ici)."
+  return 0
 }
 
 do_backup() {
@@ -390,16 +508,18 @@ do_uninstall() {
 menu() {
   echo "  1) Installer"
   echo "  2) Mettre à jour"
-  echo "  3) Sauvegarder la base"
-  echo "  4) Désinstaller"
+  echo "  3) Configurer le nom de domaine (ajouter / changer / retirer)"
+  echo "  4) Sauvegarder la base"
+  echo "  5) Désinstaller"
   echo "  0) Quitter"
   local choice=""
   ask choice "Votre choix" "1"
   case $choice in
     1) do_install ;;
     2) do_update ;;
-    3) do_backup ;;
-    4) do_uninstall ;;
+    3) do_domain ;;
+    4) do_backup ;;
+    5) do_uninstall ;;
     0) exit 0 ;;
     *) die "Choix invalide." ;;
   esac
@@ -410,10 +530,11 @@ main() {
   case "${OXIBILL_ACTION:-${1:-}}" in
     install) do_install ;;
     update) do_update ;;
+    domain) do_domain ;;
     backup) do_backup ;;
     uninstall) do_uninstall ;;
     "") menu ;;
-    *) die "Action inconnue : ${OXIBILL_ACTION:-$1} (install | update | backup | uninstall)" ;;
+    *) die "Action inconnue : ${OXIBILL_ACTION:-$1} (install | update | domain | backup | uninstall)" ;;
   esac
 }
 

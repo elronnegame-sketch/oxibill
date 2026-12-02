@@ -65,8 +65,13 @@ Il pilote **Proxmox VE**, **Virtualizor**, **Pterodactyl** et **FeatherPanel**, 
 
 Prérequis :
 - un serveur **Debian 11/12** ou **Ubuntu 22.04/24.04** (amd64 ou arm64), avec un accès root ;
-- un nom de domaine dont l'enregistrement **A** (et éventuellement AAAA) pointe vers ce serveur ;
-- les ports **80** et **443** libres.
+- **facultatif** : un nom de domaine dont l'enregistrement **A** (et éventuellement AAAA) pointe vers ce serveur ;
+- le port **80** libre (et **443** avec un domaine).
+
+**Pas encore de nom de domaine ?** Laissez la question du domaine vide : Oxibill est installé sur
+`http://IP-du-serveur` (HTTP, sans certificat). Vous ajouterez le domaine plus tard avec le choix 3
+du menu, qui active le HTTPS automatiquement, sans réinstaller ni perdre de données. Le mode sans domaine
+convient aux tests : les paiements Stripe/PayPal et les cookies sécurisés demandent en pratique un domaine en HTTPS.
 
 ```bash
 bash <(curl -sSL https://raw.githubusercontent.com/elronnegame-sketch/oxibill/main/install.sh)
@@ -76,10 +81,11 @@ Le script affiche un menu :
 
 | Choix | Action |
 |---|---|
-| 1 | **Installer** : installe Docker et le plugin Compose si besoin, demande le domaine, l'e-mail Let's Encrypt et le compte administrateur, génère `APP_KEY` et le mot de passe PostgreSQL, écrit `/opt/oxibill/{.env,docker-compose.yml,Caddyfile}`, démarre les conteneurs puis crée l'administrateur |
+| 1 | **Installer** : installe Docker et le plugin Compose si besoin, demande le domaine (facultatif), l'e-mail Let's Encrypt et le compte administrateur, génère `APP_KEY` et le mot de passe PostgreSQL, écrit `/opt/oxibill/{.env,docker-compose.yml,Caddyfile}`, démarre les conteneurs puis crée l'administrateur |
 | 2 | **Mettre à jour** : sauvegarde la base, télécharge la nouvelle image et redémarre |
-| 3 | **Sauvegarder la base** : crée `/opt/oxibill/backups/oxibill-AAAAMMJJ-HHMMSS.sql.gz` (les 14 dernières sont conservées) |
-| 4 | **Désinstaller** : avec ou sans suppression des données |
+| 3 | **Configurer le nom de domaine** : ajoute un domaine (HTTPS automatique), en change, ou revient à l'accès par IP |
+| 4 | **Sauvegarder la base** : crée `/opt/oxibill/backups/oxibill-AAAAMMJJ-HHMMSS.sql.gz` (les 14 dernières sont conservées) |
+| 5 | **Désinstaller** : avec ou sans suppression des données |
 
 **Mode non interactif** (provisioning automatisé, Ansible…) :
 
@@ -91,11 +97,19 @@ OXIBILL_LE_EMAIL=admin@example.com \
 OXIBILL_ADMIN_EMAIL=admin@example.com \
 OXIBILL_ADMIN_PASSWORD='un-mot-de-passe-solide' \
 bash install.sh
+
+# Sans domaine (site sur http://IP) :
+OXIBILL_ACTION=install OXIBILL_NO_DOMAIN=1 \
+OXIBILL_ADMIN_EMAIL=admin@example.com OXIBILL_ADMIN_PASSWORD='un-mot-de-passe-solide' \
+bash install.sh
+
+# Ajouter le domaine plus tard :
+OXIBILL_ACTION=domain OXIBILL_DOMAIN=billing.example.com OXIBILL_LE_EMAIL=admin@example.com bash install.sh
 ```
 
 Autres variables : `OXIBILL_REPO` (dépôt de l'image, `elronnegame-sketch/oxibill` par défaut), `OXIBILL_TAG` (`latest`),
 `OXIBILL_DIR` (`/opt/oxibill`), `OXIBILL_PURGE=1` (pour la désinstallation), `OXIBILL_YES=1` (répond oui aux confirmations),
-`OXIBILL_SKIP_PORT_CHECK=1`.
+`OXIBILL_SKIP_PORT_CHECK=1`, `OXIBILL_PUBLIC_IP` (IP à utiliser sans domaine, détectée sinon).
 
 > **Sauvegardez le fichier `/opt/oxibill/.env`.** Sa clé `APP_KEY` chiffre les mots de passe des services.
 > Si vous la perdez, ces mots de passe ne peuvent plus être déchiffrés.
@@ -330,7 +344,7 @@ Avec Docker, pour installer un thème, montez-le dans le conteneur. Par exemple,
 Avec l'installateur :
 
 ```bash
-bash <(curl -sSL https://raw.githubusercontent.com/elronnegame-sketch/oxibill/main/install.sh)   # choix 2
+bash <(curl -sSL https://raw.githubusercontent.com/elronnegame-sketch/oxibill/main/install.sh)   # choix 2 (choix 3 : domaine)
 # ou
 OXIBILL_ACTION=update bash install.sh
 ```
