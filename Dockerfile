@@ -16,7 +16,13 @@ RUN mkdir src && echo 'fn main() {}' > src/main.rs \
 # Sources réelles (les migrations sont embarquées dans le binaire par sqlx::migrate!).
 COPY src ./src
 COPY migrations ./migrations
-RUN cargo build --release --locked && strip target/release/oxibill || true
+# touch : les fichiers copiés gardent une date plus ancienne que le binaire factice compilé
+# ci-dessus ; sans ça, cargo peut juger le programme « à jour » et livrer le main() vide.
+RUN touch src/main.rs \
+    && cargo build --release --locked \
+    && strip target/release/oxibill \
+    && test "$(stat -c %s target/release/oxibill)" -gt 2000000 \
+    && echo "Binaire Oxibill : $(du -h target/release/oxibill | cut -f1)"
 
 # ---------- Étape 2 : exécution ----------
 FROM debian:bookworm-slim AS runtime

@@ -355,8 +355,10 @@ wait_healthy() {
     fi
     sleep 2
   done
-  warn "Oxibill ne répond pas. Dernières lignes du journal :"
-  dc logs --tail 40 oxibill || true
+  warn "Oxibill ne répond pas. État des conteneurs :"
+  dc ps -a 2>&1 || true
+  warn "Dernières lignes du journal d'Oxibill :"
+  dc logs --no-color --tail 60 oxibill 2>&1 || true
   die "Démarrage échoué. Consultez : cd $OXIBILL_DIR && docker compose logs oxibill"
 }
 
