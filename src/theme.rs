@@ -153,7 +153,7 @@ pub async fn render(state: &AppState, ctx: &Ctx, template: &str, mut c: tera::Co
     );
     c.insert("path", &ctx.path);
     c.insert("year", &chrono::Utc::now().format("%Y").to_string());
-    c.insert("version", env!("CARGO_PKG_VERSION"));
+    c.insert("version", asset_version(&state.cfg.static_dir));
     // Usurpation en cours (« se connecter en tant que ») : bandeau de retour à l'administration.
     let impersonating = ctx.user.is_some() && ctx.get_data("impersonator").and_then(|v| v.as_i64()).is_some();
     c.insert("impersonating", &impersonating);
@@ -302,4 +302,32 @@ pub fn is_valid_theme_name(name: &str) -> bool {
         && name.len() <= 64
         && name != "_overrides"
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Empreinte des fichiers de /static (calculée une fois au démarrage) : ajoutée aux liens
+/// `?v=…`, elle change à chaque mise à jour des CSS/JS et force les navigateurs à recharger
+/// des fichiers que Caddy leur dit de garder 7 jours.
+pub fn asset_version(static_dir: &str) -> &'static str {
+    use sha2::{Digest, Sha256};
+    static V: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        fn walk(dir: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
+            if let Ok(rd) = std::fs::read_dir(dir) {
+                for e in rd.flatten() {
+                    let p = e.path();
+                    if p.is_dir() { walk(&p, files) } else { files.push(p) }
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(std::path::Path::new(static_dir), &mut files);
+        files.sort();
+        let mut h = Sha256::new();
+        h.update(env!("CARGO_PKG_VERSION").as_bytes());
+        for f in &files {
+            h.update(f.to_string_lossy().as_bytes());
+            if let Ok(b) = std::fs::read(f) { h.update(&b); }
+        }
+        h.finalize().iter().take(5).map(|b| format!("{b:02x}")).collect()
+    })
 }
