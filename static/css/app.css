@@ -59,6 +59,8 @@ form.inline{display:inline}
 .table .actions{text-align:right;white-space:nowrap}
 .card>.table-wrap{margin:-20px}.card>.card-header+.table-wrap{margin-top:-16px}
 .card-flush>.table-wrap,.card-flush>.card-header+.table-wrap{margin:0}.card-flush .card-footer{margin:0}
+.card-flush>.table-wrap:first-child{border-radius:var(--radius) var(--radius) 0 0}.card-flush>.table-wrap:last-child{border-bottom-left-radius:var(--radius);border-bottom-right-radius:var(--radius)}.card-flush>.table-wrap:only-child{border-radius:var(--radius)}
+.btn.text-danger{color:var(--danger)}.btn.text-warning{color:var(--warning)}.btn.text-success{color:var(--success)}
 /* Formulaires */
 label{display:block;font-weight:550;margin-bottom:6px;font-size:.92em}
 .field{margin-bottom:16px}.field .help{font-size:.82em;color:var(--muted);margin-top:4px}
