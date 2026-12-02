@@ -29,7 +29,7 @@
       <button class="btn btn-ghost btn-icon nav-burger" data-toggle="#sidebar" aria-label="Menu">☰</button>
       <div class="topbar-title">{% block page_title %}{% endblock page_title %}</div>
       <div class="topbar-actions">
-        {% if theme.allow_toggle %}<button class="btn btn-ghost btn-icon" data-mode-toggle title="Mode clair / sombre">◐</button>{% endif %}
+        {% if theme.allow_toggle %}<button class="btn btn-ghost btn-icon" data-mode-toggle title="Mode clair / sombre" aria-label="Mode clair / sombre"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>{% endif %}
         <span class="muted hide-sm">{{ user.first_name | default(value=user.email) }}</span>
         <form method="post" action="/logout"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-ghost btn-sm">Déconnexion</button></form>
       </div>

@@ -17,7 +17,7 @@
       {% for p in nav_pages %}<a href="/page/{{ p.slug }}" class="{% if path == '/page/' ~ p.slug %}active{% endif %}">{{ p.title }}</a>{% endfor %}
     </nav>
     <div class="nav-actions">
-      {% if theme.allow_toggle %}<button class="btn btn-ghost btn-icon" data-mode-toggle title="Mode clair / sombre">◐</button>{% endif %}
+      {% if theme.allow_toggle %}<button class="btn btn-ghost btn-icon" data-mode-toggle title="Mode clair / sombre" aria-label="Mode clair / sombre"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>{% endif %}
       <a href="/cart" class="btn btn-ghost nav-cart{% if path == '/cart' %} active{% endif %}" aria-label="Panier{% if cart_count %} ({{ cart_count }} article{% if cart_count > 1 %}s{% endif %}){% endif %}">Panier{% if cart_count %}<span class="nav-count">{{ cart_count }}</span>{% endif %}</a>
       {% if user %}
         {% if is_admin %}<a href="/admin" class="btn btn-ghost">Admin</a>{% endif %}

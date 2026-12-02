@@ -22,7 +22,7 @@
       <a href="/admin/servers" class="{% if path is starting_with('/admin/servers') %}active{% endif %}"><i>▣</i>Serveurs & panels</a>
       <a href="/admin/ip-pools" class="{% if path is starting_with('/admin/ip-pools') %}active{% endif %}"><i>⌖</i>Pools d'IP</a>
       <div class="side-sep">Site</div>
-      <a href="/admin/theme" class="{% if path is starting_with('/admin/theme') %}active{% endif %}"><i>◐</i>Thème</a>
+      <a href="/admin/theme" class="{% if path is starting_with('/admin/theme') %}active{% endif %}"><i><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></i>Thème</a>
       <a href="/admin/pages" class="{% if path is starting_with('/admin/pages') %}active{% endif %}"><i>▢</i>Pages</a>
       <a href="/admin/announcements" class="{% if path is starting_with('/admin/announcements') %}active{% endif %}"><i>✦</i>Annonces</a>
       <a href="/admin/email-templates" class="{% if path is starting_with('/admin/email-templates') %}active{% endif %}"><i>✉</i>Modèles d'e-mails</a>
@@ -39,7 +39,7 @@
       <div class="topbar-title">{% block page_title %}{% endblock page_title %}</div>
       <div class="topbar-actions">
         <form class="topbar-search hide-sm" action="/admin/users" method="get"><input name="q" placeholder="Rechercher un client…"></form>
-        <button class="btn btn-ghost btn-icon" data-mode-toggle title="Mode clair / sombre">◐</button>
+        <button class="btn btn-ghost btn-icon" data-mode-toggle title="Mode clair / sombre" aria-label="Mode clair / sombre"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg></button>
         <form method="post" action="/logout"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="btn btn-ghost btn-sm">Déconnexion</button></form>
       </div>
     </header>
