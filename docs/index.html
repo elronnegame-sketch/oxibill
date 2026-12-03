@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oxibill — espace client, facturation et provisioning pour hébergeurs</title>
+<meta name="description" content="Oxibill : espace client, facturation et provisioning open source en Rust pour Proxmox VE, Virtualizor, Pterodactyl et FeatherPanel. Installation en une ligne.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%234f46e5%27/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0b0d14}
+a{color:#9aa2ff;text-decoration:none}a:hover{color:#c3c8ff}
+code,pre{font-family:'JetBrains Mono',ui-monospace,monospace}
+.ox-btn:focus-visible,.ox-faq:focus-visible{outline:2px solid #9aa2ff;outline-offset:3px}
+summary::-webkit-details-marker{display:none}.ox-q .ox-sign::before{content:"+"}.ox-q[open] .ox-sign::before{content:"\2212"}html{scroll-behavior:smooth}@media (max-width:640px){h1{font-size:40px!important}h2{font-size:30px!important}}
+</style>
+</head>
+<body>
+<div style="background:#0b0d14;color:#e8eaf2;font-family:Inter,system-ui,sans-serif;font-size:16px;line-height:1.6">
+
+<!-- Navigation -->
+<header style="border-bottom:1px solid #1d2234;background:rgba(11,13,20,.92);position:sticky;top:0;z-index:5">
+<nav aria-label="Navigation principale" style="max-width:1200px;margin:0 auto;padding:14px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:16px 28px">
+<a href="#top" style="display:flex;align-items:center;gap:10px;color:#e8eaf2;font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:20px">
+<span style="width:32px;height:32px;border-radius:9px;background:#4f46e5;display:grid;place-items:center">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 5v14M5 12h14"/></svg>
+</span>Oxibill</a>
+<div style="display:flex;flex-wrap:wrap;gap:6px 22px;font-size:15px;flex:1 1 auto">
+<a href="#fonctionnalites" style="color:#b7bdd2">Fonctionnalités</a>
+<a href="#modules" style="color:#b7bdd2">Modules</a>
+<a href="#themes" style="color:#b7bdd2">Thèmes</a>
+<a href="#installation" style="color:#b7bdd2">Installation</a>
+<a href="#faq" style="color:#b7bdd2">FAQ</a>
+</div>
+<a class="ox-btn" href="https://github.com/elronnegame-sketch/oxibill" style="display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:10px;border:1px solid #2a3050;color:#e8eaf2;font-weight:600;font-size:15px">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02A9.6 9.6 0 0 1 12 6.84c.85 0 1.7.11 2.5.34 1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2z"/></svg>
+GitHub</a>
+</nav>
+</header>
+
+<!-- Hero -->
+<section id="top" style="max-width:1200px;margin:0 auto;padding:88px 24px 72px;display:flex;flex-wrap:wrap;gap:56px;align-items:center">
+<div style="flex:1 1 480px;min-width:0">
+<p style="display:inline-flex;gap:8px;align-items:center;margin:0 0 22px;padding:6px 12px;border-radius:999px;background:#161a2b;border:1px solid #262c46;font-size:13px;color:#c3c8ff;font-weight:500">
+<span style="width:7px;height:7px;border-radius:50%;background:#34d399"></span>Open source · AGPL-3.0 · écrit en Rust</p>
+<h1 style="margin:0;font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:58px;line-height:1.05;letter-spacing:-.02em">L'espace client de votre hébergement, <span style="color:#9aa2ff">en un seul binaire.</span></h1>
+<p style="margin:22px 0 32px;font-size:19px;color:#aab1c7;max-width:560px">Boutique, facturation, provisioning automatique et gestion complète des services pour vos clients. Proxmox VE, Virtualizor, Pterodactyl et FeatherPanel, pools d'IP et thèmes personnalisables, installés en une commande.</p>
+<div style="display:flex;flex-wrap:wrap;gap:12px">
+<a class="ox-btn" href="#installation" style="padding:14px 22px;border-radius:12px;background:#4f46e5;color:#fff;font-weight:600">Installer en une ligne</a>
+<a class="ox-btn" href="https://github.com/elronnegame-sketch/oxibill" style="padding:14px 22px;border-radius:12px;border:1px solid #2a3050;color:#e8eaf2;font-weight:600">Voir le code source</a>
+</div>
+</div>
+<!-- Maquette d'interface -->
+<div aria-label="Aperçu de l'espace client" role="img" style="flex:1 1 440px;min-width:0;background:#121624;border:1px solid #232840;border-radius:18px;padding:18px;box-shadow:0 30px 80px rgba(0,0,0,.45)">
+<div style="display:flex;gap:7px;margin-bottom:16px"><span style="width:11px;height:11px;border-radius:50%;background:#2a3050"></span><span style="width:11px;height:11px;border-radius:50%;background:#2a3050"></span><span style="width:11px;height:11px;border-radius:50%;background:#2a3050"></span></div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px">
+<div style="background:#0f1220;border:1px solid #20253a;border-radius:12px;padding:12px"><div style="font-size:12px;color:#8d94ad">Services actifs</div><div style="height:10px;width:60%;margin-top:10px;border-radius:5px;background:#2a3158"></div></div>
+<div style="background:#0f1220;border:1px solid #20253a;border-radius:12px;padding:12px"><div style="font-size:12px;color:#8d94ad">Factures à payer</div><div style="height:10px;width:40%;margin-top:10px;border-radius:5px;background:#2a3158"></div></div>
+<div style="background:#0f1220;border:1px solid #20253a;border-radius:12px;padding:12px"><div style="font-size:12px;color:#8d94ad">Tickets</div><div style="height:10px;width:30%;margin-top:10px;border-radius:5px;background:#2a3158"></div></div>
+</div>
+<div style="background:#0f1220;border:1px solid #20253a;border-radius:12px;padding:6px 14px">
+<div style="display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid #1c2134;font-size:14px"><span>VPS SSD · vps1.exemple.fr</span><span style="color:#34d399">● En ligne</span></div>
+<div style="display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid #1c2134;font-size:14px"><span>Serveur Minecraft 4 Go</span><span style="color:#34d399">● En ligne</span></div>
+<div style="display:flex;justify-content:space-between;gap:12px;padding:11px 0;font-size:14px"><span>Panel de jeux · FeatherPanel</span><span style="color:#fbbf24">● Installation</span></div>
+</div>
+<div style="margin-top:14px;background:#05060b;border:1px solid #20253a;border-radius:12px;padding:12px 14px;font-family:'JetBrains Mono',monospace;font-size:13px;color:#9ea6c0">
+<div><span style="color:#34d399">root@vps1</span>:~# uptime</div><div>up 12 days, load average: 0.08</div><div><span style="color:#34d399">root@vps1</span>:~# <span style="display:inline-block;width:8px;height:15px;background:#9aa2ff;vertical-align:-2px"></span></div>
+</div>
+</div>
+</section>
+
+<!-- Modules -->
+<section id="modules" style="border-top:1px solid #1d2234;border-bottom:1px solid #1d2234;background:#0e1019">
+<div style="max-width:1200px;margin:0 auto;padding:28px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:14px 34px;justify-content:center">
+<span style="font-size:13px;color:#8d94ad;text-transform:uppercase;letter-spacing:.12em">Pilote et encaisse avec</span>
+<span style="font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:19px;color:#d3d7e6">Proxmox VE</span>
+<span style="font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:19px;color:#d3d7e6">Virtualizor</span>
+<span style="font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:19px;color:#d3d7e6">Pterodactyl</span>
+<span style="font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:19px;color:#d3d7e6">FeatherPanel</span>
+<span style="font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:19px;color:#d3d7e6">Stripe</span>
+<span style="font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:19px;color:#d3d7e6">PayPal</span>
+</div>
+</section>
+
+<!-- Fonctionnalités -->
+<section id="fonctionnalites" style="max-width:1200px;margin:0 auto;padding:96px 24px 40px">
+<p style="margin:0;color:#9aa2ff;font-weight:600;font-size:14px;text-transform:uppercase;letter-spacing:.12em">Fonctionnalités</p>
+<h2 style="margin:10px 0 14px;font-family:'Space Grotesk',sans-serif;font-size:40px;line-height:1.15;max-width:760px">Tout ce qu'il faut pour vendre et livrer vos services, du panier à la console.</h2>
+<p style="margin:0 0 44px;color:#aab1c7;max-width:680px;font-size:17px">Vos clients commandent, paient et gèrent leurs serveurs eux-mêmes. Oxibill s'occupe de la création, des renouvellements et des relances.</p>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:18px">
+
+<div style="background:#121624;border:1px solid #232840;border-radius:16px;padding:26px">
+<div style="width:42px;height:42px;border-radius:11px;background:#1c2142;display:grid;place-items:center;color:#9aa2ff;margin-bottom:16px">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"/></svg>
+</div>
+<h3 style="margin:0 0 8px;font-family:'Space Grotesk',sans-serif;font-size:20px">Espace client complet</h3>
+<p style="margin:0;color:#aab1c7;font-size:15px">Démarrer, arrêter, redémarrer, console noVNC ou terminal, réinstallation, statistiques, fichiers, sauvegardes, rDNS et mot de passe root.</p>
+</div>
+
+<div style="background:#121624;border:1px solid #232840;border-radius:16px;padding:26px">
+<div style="width:42px;height:42px;border-radius:11px;background:#1c2142;display:grid;place-items:center;color:#9aa2ff;margin-bottom:16px">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3h16v18l-3-2-3 2-2-2-2 2-3-2-3 2zM8 8h8M8 12h8M8 16h5"/></svg>
+</div>
+<h3 style="margin:0 0 8px;font-family:'Space Grotesk',sans-serif;font-size:20px">Facturation automatique</h3>
+<p style="margin:0;color:#aab1c7;font-size:15px">Cycles du mensuel au biennal, TVA, coupons, crédit client, renouvellements, relances puis suspension et résiliation des impayés.</p>
+</div>
+
+<div style="background:#121624;border:1px solid #232840;border-radius:16px;padding:26px">
+<div style="width:42px;height:42px;border-radius:11px;background:#1c2142;display:grid;place-items:center;color:#9aa2ff;margin-bottom:16px">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v6M12 16v6M2 12h6M16 12h6M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>
+</div>
+<h3 style="margin:0 0 8px;font-family:'Space Grotesk',sans-serif;font-size:20px">Pools d&#x27;IP</h3>
+<p style="margin:0;color:#aab1c7;font-size:15px">Pools IPv4 et IPv6 par serveur, attribution automatique à la création, adresses réservées, rDNS et suivi de chaque IP.</p>
+</div>
+
+<div style="background:#121624;border:1px solid #232840;border-radius:16px;padding:26px">
+<div style="width:42px;height:42px;border-radius:11px;background:#1c2142;display:grid;place-items:center;color:#9aa2ff;margin-bottom:16px">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z"/></svg>
+</div>
+<h3 style="margin:0 0 8px;font-family:'Space Grotesk',sans-serif;font-size:20px">Administration claire</h3>
+<p style="margin:0;color:#aab1c7;font-size:15px">Chiffre d&#x27;affaires du mois, MRR, impayés, fiches clients, connexion en tant que client journalisée, synchronisation des OS et des eggs.</p>
+</div>
+
+<div style="background:#121624;border:1px solid #232840;border-radius:16px;padding:26px">
+<div style="width:42px;height:42px;border-radius:11px;background:#1c2142;display:grid;place-items:center;color:#9aa2ff;margin-bottom:16px">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l9-9 4 4-9 9M9 11l-3 3a3 3 0 0 0 0 4 3 3 0 0 1-4 4 6 6 0 0 0 8-4l3-3"/></svg>
+</div>
+<h3 style="margin:0 0 8px;font-family:'Space Grotesk',sans-serif;font-size:20px">Thème entièrement paramétrable</h3>
+<p style="margin:0;color:#aab1c7;font-size:15px">Couleurs, polices, logo et textes depuis l’admin, modèles d’e-mails, pages CMS, annonces, et templates modifiables un par un.</p>
+</div>
+
+<div style="background:#121624;border:1px solid #232840;border-radius:16px;padding:26px">
+<div style="width:42px;height:42px;border-radius:11px;background:#1c2142;display:grid;place-items:center;color:#9aa2ff;margin-bottom:16px">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4"/></svg>
+</div>
+<h3 style="margin:0 0 8px;font-family:'Space Grotesk',sans-serif;font-size:20px">Sécurité par défaut</h3>
+<p style="margin:0;color:#aab1c7;font-size:15px">Double authentification TOTP, mots de passe Argon2, protection CSRF, secrets chiffrés et journal d’activité complet.</p>
+</div>
+
+</div>
+</section>
+
+<!-- Thèmes -->
+<section id="themes" style="max-width:1200px;margin:0 auto;padding:72px 24px 40px">
+<p style="margin:0;color:#9aa2ff;font-weight:600;font-size:14px;text-transform:uppercase;letter-spacing:.12em">Thèmes</p>
+<h2 style="margin:10px 0 14px;font-family:'Space Grotesk',sans-serif;font-size:40px;line-height:1.15">Votre marque, de la vitrine à l'espace client.</h2>
+<p style="margin:0 0 40px;color:#aab1c7;max-width:700px;font-size:17px">8 thèmes fournis, un éditeur de couleurs et de polices avec aperçu en direct, la surcharge de n'importe quel template, et un mode aperçu pour essayer un thème sans le montrer à vos clients.</p>
+<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));gap:14px">
+
+<div style="border:1px solid #232840;border-radius:14px;overflow:hidden;background:#121624">
+<div style="height:92px;background:#0f1117;padding:12px;display:flex;flex-direction:column;gap:7px">
+<div style="height:8px;width:55%;border-radius:4px;background:#e8eaf2;opacity:.85"></div>
+<div style="height:6px;width:80%;border-radius:3px;background:#e8eaf2;opacity:.35"></div>
+<div style="margin-top:auto;height:18px;width:52px;border-radius:6px;background:#6366f1"></div>
+</div>
+<div style="padding:10px 12px"><div style="font-weight:600;font-size:15px">Default</div><div style="font-size:13px;color:#99a0b8">Sobre, indigo</div></div>
+</div>
+
+<div style="border:1px solid #232840;border-radius:14px;overflow:hidden;background:#121624">
+<div style="height:92px;background:#f7f7fc;padding:12px;display:flex;flex-direction:column;gap:7px">
+<div style="height:8px;width:55%;border-radius:4px;background:#17132b;opacity:.85"></div>
+<div style="height:6px;width:80%;border-radius:3px;background:#17132b;opacity:.35"></div>
+<div style="margin-top:auto;height:18px;width:52px;border-radius:16px;background:#7c3aed"></div>
+</div>
+<div style="padding:10px 12px"><div style="font-weight:600;font-size:15px">Aurora</div><div style="font-size:13px;color:#99a0b8">Clair, dégradé aurore</div></div>
+</div>
+
+<div style="border:1px solid #232840;border-radius:14px;overflow:hidden;background:#121624">
+<div style="height:92px;background:#07070d;padding:12px;display:flex;flex-direction:column;gap:7px">
+<div style="height:8px;width:55%;border-radius:4px;background:#e0f2fe;opacity:.85"></div>
+<div style="height:6px;width:80%;border-radius:3px;background:#e0f2fe;opacity:.35"></div>
+<div style="margin-top:auto;height:18px;width:52px;border-radius:12px;background:#22d3ee"></div>
+</div>
+<div style="padding:10px 12px"><div style="font-weight:600;font-size:15px">Neon</div><div style="font-size:13px;color:#99a0b8">Sombre, néon</div></div>
+</div>
+
+<div style="border:1px solid #232840;border-radius:14px;overflow:hidden;background:#121624">
+<div style="height:92px;background:#171717;padding:12px;display:flex;flex-direction:column;gap:7px">
+<div style="height:8px;width:55%;border-radius:4px;background:#edeaf0;opacity:.85"></div>
+<div style="height:6px;width:80%;border-radius:3px;background:#edeaf0;opacity:.35"></div>
+<div style="margin-top:auto;height:18px;width:52px;border-radius:8px;background:#763bd4"></div>
+</div>
+<div style="padding:10px 12px"><div style="font-weight:600;font-size:15px">York</div><div style="font-size:13px;color:#99a0b8">Sombre, violet</div></div>
+</div>
+
+<div style="border:1px solid #232840;border-radius:14px;overflow:hidden;background:#121624">
+<div style="height:92px;background:#ffffff;padding:12px;display:flex;flex-direction:column;gap:7px">
+<div style="height:8px;width:55%;border-radius:4px;background:#162e62;opacity:.85"></div>
+<div style="height:6px;width:80%;border-radius:3px;background:#162e62;opacity:.35"></div>
+<div style="margin-top:auto;height:18px;width:52px;border-radius:999px;background:#066fd1"></div>
+</div>
+<div style="padding:10px 12px"><div style="font-weight:600;font-size:15px">Holy</div><div style="font-size:13px;color:#99a0b8">Clair, bleu marine</div></div>
+</div>
+
+<div style="border:1px solid #232840;border-radius:14px;overflow:hidden;background:#121624">
+<div style="height:92px;background:#0a0a0a;padding:12px;display:flex;flex-direction:column;gap:7px">
+<div style="height:8px;width:55%;border-radius:4px;background:#d4d4d4;opacity:.85"></div>
+<div style="height:6px;width:80%;border-radius:3px;background:#d4d4d4;opacity:.35"></div>
+<div style="margin-top:auto;height:18px;width:52px;border-radius:6px;background:#3ee8a5"></div>
+</div>
+<div style="padding:10px 12px"><div style="font-weight:600;font-size:15px">Carbon</div><div style="font-size:13px;color:#99a0b8">Console, menthe</div></div>
+</div>
+
+<div style="border:1px solid #232840;border-radius:14px;overflow:hidden;background:#121624">
+<div style="height:92px;background:#fff8f3;padding:12px;display:flex;flex-direction:column;gap:7px">
+<div style="height:8px;width:55%;border-radius:4px;background:#3b2230;opacity:.85"></div>
+<div style="height:6px;width:80%;border-radius:3px;background:#3b2230;opacity:.35"></div>
+<div style="margin-top:auto;height:18px;width:52px;border-radius:999px;background:#d12d66"></div>
+</div>
+<div style="padding:10px 12px"><div style="font-weight:600;font-size:15px">Sakura</div><div style="font-size:13px;color:#99a0b8">Clair, rose</div></div>
+</div>
+
+<div style="border:1px solid #232840;border-radius:14px;overflow:hidden;background:#121624">
+<div style="height:92px;background:#f5f9fc;padding:12px;display:flex;flex-direction:column;gap:7px">
+<div style="height:8px;width:55%;border-radius:4px;background:#0e1b2a;opacity:.85"></div>
+<div style="height:6px;width:80%;border-radius:3px;background:#0e1b2a;opacity:.35"></div>
+<div style="margin-top:auto;height:18px;width:52px;border-radius:14px;background:#2f6aa8"></div>
+</div>
+<div style="padding:10px 12px"><div style="font-weight:600;font-size:15px">Glacier</div><div style="font-size:13px;color:#99a0b8">Clair, bleu acier</div></div>
+</div>
+
+</div>
+</section>
+
+<!-- Installation -->
+<section id="installation" style="max-width:1200px;margin:0 auto;padding:88px 24px 40px">
+<p style="margin:0;color:#9aa2ff;font-weight:600;font-size:14px;text-transform:uppercase;letter-spacing:.12em">Installation</p>
+<h2 style="margin:10px 0 14px;font-family:'Space Grotesk',sans-serif;font-size:40px;line-height:1.15">En ligne en quelques minutes.</h2>
+<p style="margin:0 0 36px;color:#aab1c7;max-width:700px;font-size:17px">L'installateur met en place Docker, PostgreSQL, Oxibill et Caddy (HTTPS automatique avec Let's Encrypt), puis crée votre compte administrateur.</p>
+
+<div style="display:flex;flex-wrap:wrap;gap:18px;margin-bottom:18px">
+<div style="flex:1 1 340px;min-width:0;background:#121624;border:1px solid #232840;border-radius:16px;padding:26px">
+<p style="margin:0 0 4px;font-size:13px;color:#9aa2ff;font-weight:600">ÉTAPE 1</p>
+<h3 style="margin:0 0 14px;font-family:'Space Grotesk',sans-serif;font-size:21px">Préparez un serveur</h3>
+<ul style="margin:0;padding-left:20px;color:#c4c9da;font-size:15px;display:flex;flex-direction:column;gap:6px">
+<li>Debian 11, 12 ou 13, ou Ubuntu 22.04 / 24.04</li>
+<li>amd64 ou arm64, avec un accès root</li>
+<li>Le port 80 libre (et 443 avec un nom de domaine)</li>
+<li>Facultatif : un domaine dont l'enregistrement A pointe vers le serveur</li>
+</ul>
+</div>
+<div style="flex:2 1 520px;min-width:0;background:#121624;border:1px solid #232840;border-radius:16px;padding:26px">
+<p style="margin:0 0 4px;font-size:13px;color:#9aa2ff;font-weight:600">ÉTAPE 2</p>
+<h3 style="margin:0 0 14px;font-family:'Space Grotesk',sans-serif;font-size:21px">Lancez l'installateur en root</h3>
+<div style="display:flex;align-items:center;gap:10px;background:#05060b;border:1px solid #262c46;border-radius:12px;padding:10px 10px 10px 16px">
+<pre style="margin:0;flex:1 1 auto;min-width:0;overflow-x:auto;font-size:14px;color:#e1e4f0;white-space:pre">bash &lt;(curl -fsSL https://raw.githubusercontent.com/elronnegame-sketch/oxibill/main/install.sh)</pre>
+<button class="ox-btn" type="button" id="ox-copy" aria-label="Copier la commande d'installation" style="flex:0 0 auto;min-height:44px;padding:0 16px;border-radius:10px;border:0;background:#4f46e5;color:#fff;font:600 14px Inter,sans-serif;cursor:pointer">Copier</button>
+</div>
+<p style="margin:14px 0 0;color:#aab1c7;font-size:15px">Choisissez <strong style="color:#e8eaf2">1) Installer</strong>, indiquez votre domaine (ou laissez vide pour un accès par IP et le port de votre choix), puis l'e-mail et le mot de passe de l'administrateur. À la fin, le script affiche l'adresse du site, de l'espace client et de l'administration.</p>
+</div>
+</div>
+
+<div style="background:#121624;border:1px solid #232840;border-radius:16px;padding:26px;margin-bottom:18px">
+<p style="margin:0 0 4px;font-size:13px;color:#9aa2ff;font-weight:600">ENSUITE</p>
+<h3 style="margin:0 0 16px;font-family:'Space Grotesk',sans-serif;font-size:21px">Relancez la même commande pour tout gérer</h3>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px">
+
+<div style="display:flex;gap:12px;align-items:flex-start;background:#0f1220;border:1px solid #20253a;border-radius:12px;padding:14px">
+<span style="flex:0 0 auto;width:30px;height:30px;border-radius:8px;background:#1c2142;color:#c3c8ff;display:grid;place-items:center;font-family:'JetBrains Mono',monospace;font-weight:500">2</span>
+<div><div style="font-weight:600;font-size:15px">Mettre à jour</div><div style="color:#aab1c7;font-size:14px">Sauvegarde la base, télécharge la nouvelle image et redémarre.</div></div>
+</div>
+
+<div style="display:flex;gap:12px;align-items:flex-start;background:#0f1220;border:1px solid #20253a;border-radius:12px;padding:14px">
+<span style="flex:0 0 auto;width:30px;height:30px;border-radius:8px;background:#1c2142;color:#c3c8ff;display:grid;place-items:center;font-family:'JetBrains Mono',monospace;font-weight:500">3</span>
+<div><div style="font-weight:600;font-size:15px">Domaine ou IP:port</div><div style="color:#aab1c7;font-size:14px">Ajoute un domaine (HTTPS automatique) ou change d’IP et de port.</div></div>
+</div>
+
+<div style="display:flex;gap:12px;align-items:flex-start;background:#0f1220;border:1px solid #20253a;border-radius:12px;padding:14px">
+<span style="flex:0 0 auto;width:30px;height:30px;border-radius:8px;background:#1c2142;color:#c3c8ff;display:grid;place-items:center;font-family:'JetBrains Mono',monospace;font-weight:500">4</span>
+<div><div style="font-weight:600;font-size:15px">Sauvegarder</div><div style="color:#aab1c7;font-size:14px">Base et fichiers compressés, les 14 dernières conservées.</div></div>
+</div>
+
+<div style="display:flex;gap:12px;align-items:flex-start;background:#0f1220;border:1px solid #20253a;border-radius:12px;padding:14px">
+<span style="flex:0 0 auto;width:30px;height:30px;border-radius:8px;background:#1c2142;color:#c3c8ff;display:grid;place-items:center;font-family:'JetBrains Mono',monospace;font-weight:500">5</span>
+<div><div style="font-weight:600;font-size:15px">Désinstaller</div><div style="color:#aab1c7;font-size:14px">Avec ou sans suppression des données.</div></div>
+</div>
+
+<div style="display:flex;gap:12px;align-items:flex-start;background:#0f1220;border:1px solid #20253a;border-radius:12px;padding:14px">
+<span style="flex:0 0 auto;width:30px;height:30px;border-radius:8px;background:#1c2142;color:#c3c8ff;display:grid;place-items:center;font-family:'JetBrains Mono',monospace;font-weight:500">6</span>
+<div><div style="font-weight:600;font-size:15px">Accès administrateur</div><div style="color:#aab1c7;font-size:14px">Affiche les adresses ou réinitialise un mot de passe admin.</div></div>
+</div>
+
+</div>
+</div>
+
+<div style="background:#121624;border:1px solid #232840;border-radius:16px;padding:26px">
+<h3 style="margin:0 0 8px;font-family:'Space Grotesk',sans-serif;font-size:19px">Installation automatisée (Ansible, scripts…)</h3>
+<p style="margin:0 0 14px;color:#aab1c7;font-size:15px">Toutes les questions ont une variable d'environnement équivalente :</p>
+<pre style="margin:0;background:#05060b;border:1px solid #262c46;border-radius:12px;padding:16px;overflow-x:auto;font-size:13.5px;line-height:1.7;color:#d6d9e6">curl -fsSLo install.sh https://raw.githubusercontent.com/elronnegame-sketch/oxibill/main/install.sh
+OXIBILL_ACTION=install \
+OXIBILL_DOMAIN=billing.exemple.fr \
+OXIBILL_LE_EMAIL=admin@exemple.fr \
+OXIBILL_ADMIN_EMAIL=admin@exemple.fr \
+OXIBILL_ADMIN_PASSWORD='un-mot-de-passe-solide' \
+bash install.sh</pre>
+</div>
+</section>
+
+<!-- Stack -->
+<section style="max-width:1200px;margin:0 auto;padding:72px 24px 40px">
+<div style="background:#121624;border:1px solid #232840;border-radius:20px;padding:36px;display:flex;flex-wrap:wrap;gap:28px;align-items:center">
+<div style="flex:1 1 380px;min-width:0">
+<h2 style="margin:0 0 10px;font-family:'Space Grotesk',sans-serif;font-size:30px">Léger, rapide, sans dépendance front</h2>
+<p style="margin:0;color:#aab1c7;font-size:16px">Un binaire Rust et une base PostgreSQL. Pages rendues côté serveur, JavaScript minimal, image Docker multi-architecture publiée à chaque version.</p>
+</div>
+<div style="flex:1 1 380px;min-width:0;display:flex;flex-wrap:wrap;gap:10px">
+<span style="padding:8px 14px;border-radius:999px;background:#1a1f35;border:1px solid #2a3050;font-size:14px">Rust</span>
+<span style="padding:8px 14px;border-radius:999px;background:#1a1f35;border:1px solid #2a3050;font-size:14px">Axum</span>
+<span style="padding:8px 14px;border-radius:999px;background:#1a1f35;border:1px solid #2a3050;font-size:14px">SQLx · PostgreSQL</span>
+<span style="padding:8px 14px;border-radius:999px;background:#1a1f35;border:1px solid #2a3050;font-size:14px">Tera</span>
+<span style="padding:8px 14px;border-radius:999px;background:#1a1f35;border:1px solid #2a3050;font-size:14px">Docker amd64 / arm64</span>
+<span style="padding:8px 14px;border-radius:999px;background:#1a1f35;border:1px solid #2a3050;font-size:14px">Caddy · HTTPS auto</span>
+</div>
+</div>
+</section>
+
+<!-- FAQ -->
+<section id="faq" style="max-width:860px;margin:0 auto;padding:72px 24px 80px">
+<h2 style="margin:0 0 28px;font-family:'Space Grotesk',sans-serif;font-size:40px;text-align:center">Questions fréquentes</h2>
+<div style="display:flex;flex-direction:column;gap:12px">
+<details class="ox-q" style="background:#121624;border:1px solid #232840;border-radius:14px" open><summary style="display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 20px;font:600 16px Inter,sans-serif;cursor:pointer;list-style:none">Faut-il un nom de domaine ?<span aria-hidden="true" class="ox-sign" style="flex:0 0 auto;font-size:22px;color:#9aa2ff"></span></summary><p style="margin:0;padding:0 20px 18px;color:#aab1c7;font-size:15px">Non. Laissez la question vide : le site est accessible sur http://IP-du-serveur, avec le port de votre choix. Ajoutez le domaine plus tard avec le choix 3 du menu, le HTTPS s’active automatiquement, sans perte de données. Pour les paiements Stripe et PayPal, un domaine en HTTPS est recommandé.</p></details><details class="ox-q" style="background:#121624;border:1px solid #232840;border-radius:14px"><summary style="display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 20px;font:600 16px Inter,sans-serif;cursor:pointer;list-style:none">Comment mettre à jour Oxibill ?<span aria-hidden="true" class="ox-sign" style="flex:0 0 auto;font-size:22px;color:#9aa2ff"></span></summary><p style="margin:0;padding:0 20px 18px;color:#aab1c7;font-size:15px">Relancez la commande d’installation et choisissez 2) Mettre à jour. La base est sauvegardée avant chaque mise à jour.</p></details><details class="ox-q" style="background:#121624;border:1px solid #232840;border-radius:14px"><summary style="display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 20px;font:600 16px Inter,sans-serif;cursor:pointer;list-style:none">Quels panels sont pris en charge ?<span aria-hidden="true" class="ox-sign" style="flex:0 0 auto;font-size:22px;color:#9aa2ff"></span></summary><p style="margin:0;padding:0 20px 18px;color:#aab1c7;font-size:15px">Proxmox VE et Virtualizor pour les VPS, Pterodactyl et FeatherPanel pour les serveurs de jeux. Chaque produit choisit son module et son serveur dans l’administration.</p></details><details class="ox-q" style="background:#121624;border:1px solid #232840;border-radius:14px"><summary style="display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 20px;font:600 16px Inter,sans-serif;cursor:pointer;list-style:none">J’ai oublié le mot de passe administrateur.<span aria-hidden="true" class="ox-sign" style="flex:0 0 auto;font-size:22px;color:#9aa2ff"></span></summary><p style="margin:0;padding:0 20px 18px;color:#aab1c7;font-size:15px">Relancez le script, choisissez 6 puis répondez oui : vous définissez un nouveau mot de passe, affiché une seule fois.</p></details><details class="ox-q" style="background:#121624;border:1px solid #232840;border-radius:14px"><summary style="display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 20px;font:600 16px Inter,sans-serif;cursor:pointer;list-style:none">Puis-je l’installer sur un NAS ou en réseau local ?<span aria-hidden="true" class="ox-sign" style="flex:0 0 auto;font-size:22px;color:#9aa2ff"></span></summary><p style="margin:0;padding:0 20px 18px;color:#aab1c7;font-size:15px">Oui, sur toute machine Debian ou Ubuntu en amd64 ou arm64. Sans domaine, l’installateur propose l’IP locale du serveur et le port de votre choix.</p></details><details class="ox-q" style="background:#121624;border:1px solid #232840;border-radius:14px"><summary style="display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 20px;font:600 16px Inter,sans-serif;cursor:pointer;list-style:none">Quelle est la licence ?<span aria-hidden="true" class="ox-sign" style="flex:0 0 auto;font-size:22px;color:#9aa2ff"></span></summary><p style="margin:0;padding:0 20px 18px;color:#aab1c7;font-size:15px">AGPL-3.0 : libre et gratuit. Si vous modifiez Oxibill et le proposez en ligne, vous devez publier vos modifications.</p></details>
+</div>
+</section>
+
+<!-- Appel final + pied de page -->
+<section style="max-width:1200px;margin:0 auto;padding:0 24px 72px">
+<div style="border-radius:22px;background:#1b1f4a;border:1px solid #31378a;padding:48px 32px;text-align:center">
+<h2 style="margin:0 0 12px;font-family:'Space Grotesk',sans-serif;font-size:36px">Prêt à lancer votre hébergement ?</h2>
+<p style="margin:0 auto 26px;color:#c3c8e0;max-width:560px;font-size:17px">Gratuit, open source et auto-hébergé : vos données restent sur votre serveur.</p>
+<div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center">
+<a class="ox-btn" href="#installation" style="padding:14px 22px;border-radius:12px;background:#4f46e5;color:#fff;font-weight:600">Installer Oxibill</a>
+<a class="ox-btn" href="https://github.com/elronnegame-sketch/oxibill" style="padding:14px 22px;border-radius:12px;border:1px solid #444b9a;color:#e8eaf2;font-weight:600">Lire la documentation</a>
+</div>
+</div>
+</section>
+<footer style="border-top:1px solid #1d2234">
+<div style="max-width:1200px;margin:0 auto;padding:28px 24px;display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-between;font-size:14px;color:#8d94ad">
+<span>Oxibill · licence AGPL-3.0</span>
+<div style="display:flex;flex-wrap:wrap;gap:20px"><a href="https://github.com/elronnegame-sketch/oxibill">GitHub</a><a href="https://github.com/elronnegame-sketch/oxibill/issues">Signaler un problème</a><a href="#installation">Installation</a></div>
+</div>
+</footer>
+</div>
+<script>
+document.getElementById('ox-copy').addEventListener('click', function () {
+  var b = this;
+  var cmd = 'bash <(curl -fsSL https://raw.githubusercontent.com/elronnegame-sketch/oxibill/main/install.sh)';
+  navigator.clipboard.writeText(cmd).then(function () {
+    b.textContent = 'Copié';
+    setTimeout(function () { b.textContent = 'Copier'; }, 1800);
+  });
+});
+</script>
+</body>
+</html>
